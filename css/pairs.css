@@ -1,0 +1,70 @@
+/* ---------- cards ---------- */
+.card{
+  --w:72px;display:block;position:relative;width:var(--w);aspect-ratio:5/7;padding:0;border:0;background:none;color:var(--ink);cursor:default;flex:none;
+}
+.card .lift{
+  display:grid;justify-items:center;align-content:space-between;width:100%;height:100%;padding:7% 6% 5%;
+  background:#fff;border:calc(var(--w)*.045) solid var(--ink);border-bottom-width:calc(var(--w)*.09);border-radius:calc(var(--w)*.17);
+  transition:transform 200ms var(--ease-out);
+}
+.card b{justify-self:start;font:400 calc(var(--w)*.38)/1 "Bagel Fat One","Gabarito",sans-serif;padding-left:5%}
+.card.red b{color:#d4145a}
+.card svg{width:78%;display:block}
+.card.back .lift{background:var(--ink) radial-gradient(circle,var(--yellow) 32%,transparent 34%) center/33.3% 25%}
+.card.can{cursor:pointer}
+.card.up .lift{transform:translateY(-12%)}
+@media (hover:hover) and (pointer:fine){.card.can:hover .lift{transform:translateY(-12%)}}
+.card.can:active .lift{transform:translateY(-6%) scale(.97)}
+.card:focus-visible{border-radius:14px}
+
+/* ---------- the table ---------- */
+#stage{grid-template-columns:1fr 1fr;width:min(100vw - 40px,760px);gap:12px;align-items:stretch}
+#stage .player{grid-area:auto;padding:8px 12px 10px;border-radius:18px;align-content:start;box-shadow:inset 0 8px 0 var(--seat);padding-top:16px}
+#stage .player .score{font-size:26px;justify-self:end}
+#stage .player small{font-size:14px;font-weight:600;white-space:nowrap}
+.dealer .name::after{content:" · dealer";font-size:14px;font-weight:600}
+/* Small cards squeeze together when there are many. */
+.minis{display:flex;min-width:0;height:44px;align-items:center;padding-right:4px}
+.minis .card{--w:31px;width:auto;height:43px;aspect-ratio:auto;flex:0 1 33px;min-width:0}
+.minis .card:last-child{flex-shrink:0}
+.minis .card .lift{width:31px;border-width:2px;border-radius:6px;padding:3px 2px}
+.minis .card b{font-size:14px} .minis .card svg{width:58%}
+.minis .back{--w:20px;height:28px;flex-basis:16px} .minis .back:last-child{flex-basis:20px}
+.minis .back .lift{width:20px;border-radius:5px;background:#7a5cc0}
+.table{
+  grid-column:1/-1;display:flex;justify-content:center;gap:clamp(12px,5vw,44px);padding:16px 10px 12px;
+  background:var(--yellow);border:4px solid var(--ink);border-bottom-width:12px;border-radius:28px;color:var(--ink);
+}
+.spot{display:grid;justify-items:center;align-content:start;gap:6px;width:96px;text-align:center}
+.spot small{font-size:14px;font-weight:600;line-height:1.2;min-height:2.4em;overflow-wrap:anywhere}
+.spot .card{--w:78px}
+.spot .cards{display:flex;justify-content:center;width:78px;height:109px;border-radius:14px;background:var(--butter)}
+.spot .cards .card+.card{margin-left:-40px}
+.spot.none .cards{opacity:.5}
+.deck.empty .lift{opacity:.25}
+.spot.can .card{cursor:pointer}
+.deck.can .lift,.spot.can .card .lift{animation:nudge 1.6s ease-in-out infinite}
+@keyframes nudge{0%,60%,100%{transform:none}70%{transform:translateY(-6%) rotate(-3deg)}80%{transform:rotate(3deg)}90%{transform:rotate(-1deg)}}
+
+.mine{grid-column:1/-1;display:grid;justify-items:center;gap:14px;padding-top:8px}
+.hand{display:flex;flex-wrap:wrap;justify-content:center;gap:14px 8px;min-height:102px}
+.go.off{visibility:hidden}
+
+@media (max-width:560px){
+  .say{min-height:0} .say h2{font-size:34px} .say p{margin-top:4px}
+  #game{gap:10px} #stage{gap:8px}
+  .spot{width:88px} .spot .card{--w:66px} .spot .cards{width:66px;height:92px}
+  .table{padding:12px 8px 6px;gap:14px}
+  .hand{gap:12px 6px;min-height:84px} .hand .card{--w:58px}
+  .foot{min-height:44px}
+  .minis{height:36px} .minis .card{height:36px}
+  #stage .player{padding:12px 10px 4px}
+}
+@media (min-width:700px){#stage{grid-template-columns:repeat(var(--n),1fr)} .hand .card{--w:80px}}
+
+/* ---------- home ---------- */
+#demo .table{margin-bottom:18px;padding:26px 10px}
+#demo .spot .card{--w:92px} #demo .spot .cards{width:92px;height:129px}
+#demo .hand{min-height:129px} #demo .hand .card{--w:92px}
+
+@media (prefers-reduced-motion:reduce){.deck.can .lift,.spot.can .card .lift{animation:none;outline:4px solid var(--ink);outline-offset:3px}}

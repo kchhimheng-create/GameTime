@@ -13,6 +13,7 @@ const store = {
 };
 
 /* ================= layout ================= */
+const MAX = GAME.max || 2;
 document.querySelector("main").innerHTML = `
   <section id="home">
     <nav class="bar" id="bar" aria-label="Games"></nav>
@@ -40,14 +41,14 @@ document.querySelector("main").innerHTML = `
     <h2 id="lobbyTitle"></h2>
     <div class="code" id="code"></div>
     <p id="link"></p>
-    <div class="row"><button class="btn main" id="copy">Copy invite link</button><button class="btn" id="cancel">Cancel</button></div>
+    <ul class="who" id="who" aria-live="polite" hidden></ul>
+    <div class="row"><button class="btn main" id="start" hidden></button><button class="btn main" id="copy">Copy invite link</button><button class="btn" id="cancel">Cancel</button></div>
   </section>
 
   <section id="game" hidden>
     <div class="say" aria-live="polite"><h2 id="headline"></h2><p id="hint"></p></div>
     <div class="stage" id="stage">
-      <div class="player"><span class="name"></span><span class="score">0</span></div>
-      <div class="player"><span class="name"></span><span class="score">0</span></div>
+      ${`<div class="player"><span class="name"></span><span class="score">0</span></div>`.repeat(MAX)}
     </div>
     <p class="sr" id="spoken" aria-live="polite"></p>
     <div class="foot">
@@ -55,6 +56,7 @@ document.querySelector("main").innerHTML = `
       <button class="btn main" id="next" hidden>Next round</button>
       <button class="btn main" id="accept" hidden>Restart round</button>
       <button class="btn" id="decline" hidden>Keep playing</button>
+      <button class="btn" id="without" hidden></button>
       <button class="btn quiet" id="restart">Restart round</button>
       <button class="btn quiet" id="leave">Leave</button>
     </div>
@@ -78,7 +80,7 @@ const shape = (side, face = true) => side === 0
   : `<svg viewBox="0 0 100 100"><g fill="none" stroke-linecap="round"><circle cx="50" cy="50" r="28.5" stroke="#210b45" stroke-width="35"/><circle cx="50" cy="50" r="28.5" stroke="#3d5afe" stroke-width="26"/><path d="M14.5 43q2-9 8-15" stroke="#fff" stroke-width="4" opacity=".8"/></g>${face ? eyes(39, 61, 24) : ""}</svg>`;
 
 /* ================= page colour ================= */
-const PAGE = { mint: ["#1fcfa8", "#210b45"], 0: ["#ff4f8b", "#210b45"], 1: ["#3d5afe", "#ffffff"] };
+const PAGE = { mint: ["#1fcfa8", "#210b45"], 0: ["#ff4f8b", "#210b45"], 1: ["#3d5afe", "#ffffff"], 2: ["#c48bff", "#210b45"], 3: ["#ff9a3d", "#210b45"] };
 let pageNow = "mint";
 function flood(key, from) {
   if (key === pageNow) return;
@@ -103,7 +105,7 @@ function celebrate(side, pieces) { // pieces: the winning ones, in line order
   setTimeout(() => {
     for (let i = 0; i < 48; i++) {
       const r = pieces[i % pieces.length].getBoundingClientRect(), b = document.createElement("div");
-      b.className = "bit"; b.innerHTML = GAME.piece(i % 4 ? side : 1 - side, false); document.body.append(b);
+      b.className = "bit"; b.innerHTML = GAME.piece(i % 4 ? side : (side + 1) % MAX, false); document.body.append(b);
       const x = r.left + r.width / 2 - 15, y = r.top + r.height / 2 - 15, a = Math.random() * 6.28, v = 120 + Math.random() * 320;
       const px = x + Math.cos(a) * v, py = y + Math.sin(a) * v * .8 - 120, spin = Math.random() * 720 - 360;
       b.animate([
@@ -121,9 +123,12 @@ let state = null, drawn = null;
 const view = GAME.mount($("stage")), demo = GAME.mountDemo($("demo"));
 const panels = [...document.querySelectorAll(".player")];
 
-const me = () => mode === "local" ? state.turn : mode === "host" ? 0 : 1;
+const COLOURS = ["Pink", "Blue", "Purple", "Orange"];
+const me = () => mode === "local" ? state.turn : mode === "host" ? 0 : net.seat;
 const online = () => mode !== "local";
-const nameOf = i => state.names[i] || ["Pink", "Blue"][i];
+const nameOf = i => state.names[i] || COLOURS[i];
+const away = () => mode === "host" ? net.guests.flatMap((g, i) => g.up ? [] : [i + 1]) : net.away; // seats that lost their connection
+const linked = () => !online() || (mode === "host" || net.up) && !away().length;
 
 function show(screen) {
   for (const v of ["home", "lobby", "game"]) $(v).hidden = v !== screen;
@@ -134,17 +139,18 @@ function show(screen) {
 function render() {
   if (!state) return;
   if ($("game").hidden) show("game");
-  const s = state, side = me(), linked = !online() || net.up, ended = over(s);
-  const myGo = linked && !ended && s.turn === side, other = nameOf(1 - side);
-  view.draw(s, { side, myGo, animate: !!drawn });
+  const side = me(), s = GAME.viewFor ? GAME.viewFor(state, side) : state, live = linked(), ended = over(s);
+  const myGo = live && !ended && s.turn === side, turnName = nameOf(s.turn);
+  view.draw(s, { side, myGo, linked: live, animate: !!drawn });
 
-  $("headline").textContent = s.draw ? "It’s a draw"
+  $("headline").textContent = view.headline && view.headline(s, side) || (s.draw ? "It’s a draw"
     : s.winner !== null ? (online() && s.winner === side ? "You win!" : `${nameOf(s.winner)} wins!`)
-    : online() && s.turn === side ? "Your turn" : `${nameOf(s.turn)}’s turn`;
-  $("hint").textContent = ended ? `${nameOf(s.round % 2)} starts the next round.`
-    : !linked ? "The game is paused." : view.hint(s, { side, myGo, other });
+    : online() && s.turn === side ? "Your turn" : `${turnName}’s turn`);
+  $("hint").textContent = ended ? `${nameOf(GAME.starter ? GAME.starter(s) : s.round % 2)} starts the next round.`
+    : !live ? "The game is paused." : view.hint(s, { side, myGo, other: turnName });
 
   panels.forEach((p, i) => {
+    p.hidden = i >= s.names.length; if (p.hidden) return;
     p.classList.toggle("on", s.draw || (s.winner !== null ? s.winner === i : s.turn === i));
     p.querySelector(".name").textContent = online() && i === side ? "You" : nameOf(i);
     const sc = p.querySelector(".score");
@@ -158,22 +164,34 @@ function render() {
   if (drawn && drawn.winner === null && s.winner !== null) celebrate(s.winner, view.winners(s));
   drawn = s;
 
+  const gone = away(), names = gone.map(nameOf).join(" and "), other = nameOf(1 - side);
   const asked = online() && s.ask === 1 - side, asking = online() && s.ask === side;
-  const note = !linked ? (mode === "host" ? `${other} disconnected. Waiting for them to come back.` : "Connection lost. Reconnecting…")
+  const note = !live ? (mode === "guest" && !net.up ? "Connection lost. Reconnecting…" : `${names} disconnected. Waiting for them to come back.`)
     : asked ? `${other} wants to restart this round.` : asking ? `Asked ${other} to restart.` : "";
   $("note").textContent = note; $("note").hidden = !note;
-  $("next").hidden = !ended || !linked;
-  $("accept").hidden = $("decline").hidden = !(asked && linked);
-  $("restart").hidden = ended || !linked || asked || asking || !GAME.started(s);
+  $("next").hidden = !ended || !live;
+  $("accept").hidden = $("decline").hidden = !(asked && live);
+  $("restart").hidden = ended || !live || asked || asking || !GAME.started(s);
+  $("without").hidden = !(mode === "host" && GAME.without && gone.length && s.names.length - gone.length >= 2);
+  $("without").textContent = `Deal again without ${names}`;
+
+  clearTimeout(autoTimer);
+  const auto = mode === "host" && live && !ended && GAME.auto && GAME.auto(s);
+  if (auto) autoTimer = setTimeout(() => { if (mode === "host" && state && linked()) update(act(state, state.turn, auto.action)); }, auto.ms);
 }
+let autoTimer = 0;
+
+/* The host's copy of the game changed: tell everyone and redraw. */
+function update(next) { if (next) state = next; share(); render(); }
 
 function doAct(a) {
-  if (!state || online() && !net.up) return;
+  if (!state || !linked()) return;
+  if (mode === "guest" && GAME.viewFor) return send({ t: "act", a }); // only the host can see enough to work out the result
   const next = act(state, me(), a);
   if (!next) return;
+  if (mode === "host") return update(next);
   state = next;
   if (mode === "guest") send({ t: "act", a });
-  if (mode === "host") share();
   render();
 }
 
@@ -181,30 +199,47 @@ $("next").onclick = () => doAct({ do: "next" });
 $("restart").onclick = () => { if (mode === "local") { state = freshLike(state, state.round); render(); } else doAct({ do: "restart" }); };
 $("accept").onclick = () => doAct({ do: "restart" });
 $("decline").onclick = () => doAct({ do: "decline" });
+$("without").onclick = () => {
+  const gone = away(); if (!state || !gone.length) return;
+  net.guests = net.guests.filter(g => g.up);
+  update(GAME.without(state, gone));
+};
 $("leave").onclick = $("cancel").onclick = () => goHome();
 
 /* ================= online play =================
    The host's browser keeps the official game. The guest sends actions; the host checks them and sends back the result. */
-const net = { peer: null, conn: null, up: false, seen: 0, code: "", guestId: null, gen: 0, since: 0, everUp: false };
+/* guests: the host's list of { id, person, name, conn, up, seen }, in seat order from seat 1.
+   The rest is the guest's side: its one connection, its seat and who else is away. */
+const net = { peer: null, code: "", gen: 0, guests: [], conn: null, up: false, everUp: false, seen: 0, since: 0, seat: 1, away: [] };
 const ROOM = "tic-tac-move-3x3-";
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ";
 const cleanCode = c => String(c || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 5);
 const cleanName = n => String(n || "").replace(/\s+/g, " ").trim().slice(0, 14);
 const newCode = () => Array.from(crypto.getRandomValues(new Uint32Array(5)), n => LETTERS[n % LETTERS.length]).join("");
-const send = m => { if (net.conn && net.conn.open) net.conn.send(m); };
-const save = () => store.set("sessionStorage", "ttm-room", mode === "host" || mode === "guest" ? { mode, code: net.code, kind: GAME.id, state, guestId: net.guestId } : null);
-const share = () => { send({ t: "state", s: state }); save(); };
+const tell = (c, m) => { if (c && c.open) c.send(m); };
+const send = m => { if (mode === "host") net.guests.forEach(g => tell(g.conn, m)); else tell(net.conn, m); };
+const save = () => store.set("sessionStorage", "ttm-room", mode === "host" || mode === "guest"
+  ? { mode, code: net.code, kind: GAME.id, state, seat: net.seat, guests: net.guests.map(g => ({ id: g.id, person: g.person, name: g.name })) } : null);
+/* Each guest gets the game as they may see it, or the waiting room if it hasn't started. */
+const share = () => {
+  net.guests.forEach((g, i) => tell(g.conn, state
+    ? { t: "state", s: GAME.viewFor ? GAME.viewFor(state, i + 1) : state, seat: i + 1, away: away() }
+    : { t: "wait", kind: GAME.id, names: waiting(), seat: i + 1 }));
+  save();
+};
+const waiting = () => [myName(), ...net.guests.map(g => g.name)];
 
 function hangUp() {
-  net.gen++; net.up = false; net.everUp = false;
+  net.gen++; net.up = false; net.everUp = false; net.away = []; clearTimeout(autoTimer);
   if (net.peer) net.peer.destroy();
   net.peer = net.conn = null;
+  net.guests = state ? net.guests.map(g => ({ ...g, up: false, conn: null })) : []; // in the waiting room, everyone says hello again
 }
 function goHome(message) {
   send({ t: "bye" });
   const old = net.peer; net.peer = null; hangUp();
   if (old) setTimeout(() => old.destroy(), 400); // give the goodbye time to leave
-  mode = null; state = null; net.guestId = null; save();
+  mode = null; state = null; net.guests = []; save();
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   setInvite();
   $("error").textContent = message || ""; $("error").hidden = !message;
@@ -218,24 +253,18 @@ function host(code, resuming) {
   if (state) render(); else lobby("Opening your room…", true);
   const p = net.peer = new Peer(ROOM + code, PEER_OPTIONS);
   let opened = false;
-  p.on("open", () => { if (!live()) return; opened = true; save(); if (!state) lobby("Send this to your co-worker"); });
+  p.on("open", () => { if (!live()) return; opened = true; save(); if (!state) hostLobby(); });
   p.on("connection", c => {
     c.on("data", m => {
       if (!live() || !m) return;
-      if (m.t === "hello") {
-        const id = String(m.id).slice(0, 40);
-        if (net.up && net.conn !== c && net.guestId !== id) { c.send({ t: "full" }); setTimeout(() => c.close(), 500); return; }
-        const names = [myName(), cleanName(m.name)];
-        state = state && net.guestId === id ? { ...state, names } : newRound(names);
-        net.conn = c; net.guestId = id; net.up = true; net.seen = Date.now();
-        share(); render();
-      } else if (c === net.conn) {
-        net.seen = Date.now();
-        if (m.t === "act") { const n = act(state, 1, m.a); if (n) state = n; share(); render(); }
-        if (m.t === "bye") drop();
-      }
+      if (m.t === "hello") return welcome(c, String(m.id).slice(0, 40), String(m.person || m.id).slice(0, 40), cleanName(m.name));
+      const seat = net.guests.findIndex(g => g.conn === c), g = net.guests[seat];
+      if (!g) return;
+      g.seen = Date.now();
+      if (m.t === "act" && state) update(linked() ? act(state, seat + 1, m.a) : null);
+      if (m.t === "bye") lose(g);
     });
-    c.on("close", () => { if (live() && c === net.conn) drop(); });
+    c.on("close", () => { const g = net.guests.find(g => g.conn === c); if (live() && g) lose(g); });
   });
   keepListed(p, live, () => opened, () => host(code, true));
   p.on("error", e => {
@@ -243,6 +272,26 @@ function host(code, resuming) {
     if (e.type === "unavailable-id") return resuming ? later(live, 3000, () => host(code, true)) : host(newCode());
     if (!opened && !resuming && e.type !== "peer-unavailable") goHome(NO_SERVICE);
   });
+}
+
+/* Someone's browser says hello: a player coming back, or a new one. */
+function welcome(c, id, person, name) {
+  const { guests } = net;
+  // The same tab, or the same browser in a new tab when the old one has gone.
+  let g = guests.find(g => g.id === id) || guests.find(g => !g.up && g.person === person);
+  if (!g && !state && guests.length < MAX - 1) guests.push(g = {});
+  if (!g && MAX === 2 && guests[0] && !guests[0].up) { g = guests[0]; state = null; } // a new opponent takes the empty place
+  if (!g) { tell(c, { t: "full", started: !!state && MAX > 2 }); setTimeout(() => c.close(), 500); return; }
+  const old = g.conn; Object.assign(g, { id, person, name, conn: c, up: true, seen: Date.now() });
+  if (old && old !== c) old.close();
+  if (state) state = { ...state, names: waiting() };
+  else if (MAX === 2) state = newRound(waiting());
+  share(); state ? render() : hostLobby();
+}
+function lose(g) {
+  const c = g.conn; g.up = false; g.conn = null; if (c) c.close();
+  if (!state) net.guests = net.guests.filter(o => o !== g);
+  share(); state ? render() : hostLobby();
 }
 
 function join(code, resuming) {
@@ -257,14 +306,25 @@ function join(code, resuming) {
     if (net.conn) { const old = net.conn; net.conn = null; old.close(); }
     const c = net.conn = p.connect(ROOM + code, { reliable: true });
     net.since = Date.now();
-    c.on("open", () => { if (live() && c === net.conn) c.send({ t: "hello", name: myName(), id: myId() }); });
+    c.on("open", () => { if (live() && c === net.conn) c.send({ t: "hello", name: myName(), id: myId("sessionStorage"), person: myId("localStorage") }); });
     c.on("data", m => {
       if (!live() || c !== net.conn || !m) return;
       net.seen = Date.now();
-      if (m.t === "full") goHome(`Room ${code} already has two players.`);
+      if (m.t === "full") goHome(m.started ? `The game in room ${code} has already started.` : `Room ${code} already has ${["two", "three", "four"][MAX - 2]} players.`);
       if (m.t === "bye") goHome("The other player closed the room.");
       if (m.t === "state" && m.s && m.s.kind !== GAME.id) return changeGame(m.s.kind, code);
-      if (m.t === "state" && validState(m.s)) { net.up = net.everUp = true; state = m.s; save(); render(); }
+      if (m.t === "wait" && m.kind !== GAME.id) return changeGame(m.kind, code);
+      if (m.t === "state" && validState(m.s)) {
+        net.up = net.everUp = true; state = m.s;
+        net.seat = int(m.seat, 1, state.names.length - 1) ? m.seat : 1;
+        net.away = Array.isArray(m.away) ? m.away.filter(i => int(i, 0, state.names.length - 1)) : [];
+        save(); render();
+      }
+      if (m.t === "wait" && Array.isArray(m.names)) {
+        net.up = net.everUp = true; state = null; save();
+        lobby("You’re in!"); showWho(m.names.slice(0, MAX).map(cleanName), m.seat);
+        $("link").textContent = `Waiting for ${cleanName(m.names[0]) || COLOURS[0]} to start the game.`; $("copy").hidden = true;
+      }
     });
     c.on("close", () => { if (live() && c === net.conn) drop(); });
   };
@@ -293,15 +353,17 @@ function keepListed(p, live, opened, rebuild) {
   p.on("close", () => { if (live()) later(live, 3000, rebuild); });
 }
 const later = (live, ms, fn) => setTimeout(() => { if (live()) fn(); }, ms);
+/* The guest lost the host. */
 function drop() {
   net.up = false; const c = net.conn; net.conn = null; if (c) c.close();
-  render();
-  if (mode === "guest") { const g = net.gen; later(() => g === net.gen, 1500, () => net.up || net.call()); }
+  if (state) render(); else lobby("Reconnecting…", true);
+  const g = net.gen; later(() => g === net.gen, 1500, () => net.up || net.call());
 }
 setInterval(() => {
   if (!online() || !net.peer) return;
-  if (net.up) { send({ t: "ping" }); if (Date.now() - net.seen > 15000) drop(); }
-  else if (mode === "guest" && net.conn && Date.now() - net.since > 15000) {
+  if (mode === "host") { send({ t: "ping" }); net.guests.filter(g => g.up && Date.now() - g.seen > 15000).forEach(lose); }
+  else if (net.up) { send({ t: "ping" }); if (Date.now() - net.seen > 15000) drop(); }
+  else if (net.conn && Date.now() - net.since > 15000) {
     if (net.everUp) net.call();
     else goHome("Found the room but couldn’t connect to it. A VPN or office firewall may be blocking it, so try another network.");
   }
@@ -310,9 +372,10 @@ addEventListener("pagehide", () => { if (net.peer) net.peer.destroy(); });
 addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 
 const myName = () => cleanName($("nick").value);
-function myId() {
-  let id = store.get("localStorage", "ttm-id");
-  if (!id) store.set("localStorage", "ttm-id", id = myId.now ||= Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(36)).join(""));
+/* sessionStorage gives an id for this tab, localStorage one for this browser. */
+function myId(area) {
+  let id = store.get(area, "ttm-id");
+  if (!id) store.set(area, "ttm-id", id = (myId[area] ||= Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(36)).join("")));
   return id;
 }
 
@@ -323,8 +386,27 @@ function lobby(title, busy) {
   $("code").replaceChildren(...[...net.code].map(l => Object.assign(document.createElement("span"), { textContent: l })));
   $("link").textContent = busy ? "" : location.protocol === "file:" ? "They can join with this code. The invite link works once the page is online." : inviteLink();
   $("copy").hidden = !!busy; $("copy").textContent = "Copy invite link";
+  $("start").hidden = $("who").hidden = true;
   show("lobby");
 }
+function hostLobby() {
+  lobby(MAX > 2 ? "Send this to your friends" : "Send this to your co-worker");
+  if (MAX === 2) return;
+  const n = net.guests.length + 1;
+  showWho(waiting(), 0);
+  $("start").hidden = n < 2; $("start").textContent = `Start with ${n} players`;
+}
+/* The waiting room's list of players, with the places still open. */
+function showWho(names, mySeat) {
+  $("who").hidden = false;
+  $("who").replaceChildren(...Array.from({ length: MAX }, (_, i) => {
+    const li = document.createElement("li"); li.className = i < names.length ? "in" : "";
+    li.style.setProperty("--seat", PAGE[i][0]);
+    li.textContent = i < names.length ? (names[i] || COLOURS[i]) + (i === mySeat ? " (you)" : "") : "Open";
+    return li;
+  }));
+}
+$("start").onclick = () => { if (mode === "host" && !state && net.guests.length) update(newRound(waiting())); };
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(inviteLink()); $("copy").textContent = "Invite link copied"; }
   catch { getSelection().selectAllChildren($("link")); $("copy").textContent = "Press Ctrl+C to copy"; }
@@ -335,11 +417,12 @@ function setInvite() {
   invited = cleanCode(location.hash.slice(1)); if (invited.length !== 5) invited = "";
   $("joinInvite").hidden = !invited; $("joinInvite").textContent = `Join room ${invited}`;
   for (const id of ["bar", "create", "joinForm", "local"]) $(id).hidden = !!invited;
+  if (GAME.onlineOnly) $("local").hidden = true;
   $("other").hidden = !invited;
   $("home").classList.toggle("invited", !!invited);
 }
 $("other").onclick = () => goHome();
-const begin = () => { $("error").hidden = true; store.set("localStorage", "ttm-name", myName()); state = null; net.guestId = null; };
+const begin = () => { $("error").hidden = true; store.set("localStorage", "ttm-name", myName()); state = null; net.guests = []; };
 $("create").onclick = () => { begin(); host(newCode()); };
 $("joinInvite").onclick = () => { begin(); join(invited); };
 $("joinForm").onsubmit = e => {
@@ -357,6 +440,7 @@ setInvite();
 const saved = store.get("sessionStorage", "ttm-room");
 if (saved && saved.code && saved.kind === GAME.id && (!invited || invited === saved.code)) { // refreshed mid-game, or sent here from another game's page
   if (validState(saved.state)) state = saved.state;
-  net.guestId = saved.guestId;
+  if (Array.isArray(saved.guests)) net.guests = state ? saved.guests.map(g => ({ ...g, up: false, conn: null })) : [];
+  if (int(saved.seat, 1, MAX - 1)) net.seat = saved.seat;
   saved.mode === "host" ? host(saved.code, true) : join(saved.code, !saved.moved);
 } else show("home");

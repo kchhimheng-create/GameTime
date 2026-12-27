@@ -6,9 +6,9 @@ const fs = require("node:fs"), path = require("node:path"), vm = require("node:v
 const load = game => {
   const read = f => fs.readFileSync(path.join(__dirname, "../js", f), "utf8");
   // Pass results through JSON, as they would be when sent to the other player.
-  const out = vm.runInNewContext(`${read("turns.js")}\n${read(game + ".js")}\n({ newRound, act, validState, over })`);
+  const out = vm.runInNewContext(`${read("turns.js")}\n${read(game + ".js")}\n({ newRound, act, validState, over, GAME })`, { crypto });
   const plain = v => v === null ? null : JSON.parse(JSON.stringify(v));
-  return { fresh: round => plain(out.newRound(["A", "B"], [0, 0], round || 1)), act: (...a) => plain(out.act(...a)), ok: s => !!out.validState(s), over: out.over };
+  return { fresh: round => plain(out.newRound(["A", "B"], [0, 0], round || 1)), act: (...a) => plain(out.act(...a)), ok: s => !!out.validState(s), over: out.over, GAME: out.GAME, plain, newRound: (...a) => plain(out.newRound(...a)) };
 };
 const playAll = (g, actions, s = g.fresh()) => actions.reduce((s, a, i) => {
   const n = g.act(s, s.turn, { do: "play", ...a }); assert.ok(n, `move ${i} refused`); assert.ok(g.ok(n), `state after move ${i} is invalid`); return n;
@@ -122,4 +122,122 @@ test("connect 4: impossible boards are refused", () => {
     { ...s, winner: 0, line: [[0, 0], [1, 0], [2, 0], [3, 0]] }, { ...won, drops: [...won.drops, 5] },
     { ...won, line: null, winner: null }, { ...won, winner: 1 }, { ...won, line: [[0, 0]] }, { ...won, draw: true }, null, {}, "x"
   ]) assert.equal(four.ok(bad), false, JSON.stringify(bad));
+});
+
+/* ---------- card pairs ---------- */
+const pairs = load("pairs");
+/* Cards are written like "7h": A23456789TJQK and s h d c. */
+const card = c => "A23456789TJQK".indexOf(c[0]) + 13 * "shdc".indexOf(c[1]);
+const cards = str => str.split(" ").filter(Boolean).map(card);
+const table = (hands, o = {}) => {
+  const h = hands.map(cards), pile = cards(o.pile || ""), used = [...h.flat(), ...pile];
+  const deck = o.deck !== undefined ? cards(o.deck).reverse() : Array.from({ length: 52 }, (_, i) => i).filter(c => !used.includes(c));
+  return { ...pairs.newRound(h.map((_, i) => "P" + i), h.map(() => 0), 1), hands: h, pile, deck, pairs: h.map(() => []), drawn: null, phase: "play", step: "respond", dealer: 0, turn: 0, ...o.set };
+};
+const go = (s, seat, a) => { const n = pairs.act(s, seat, a); assert.ok(n, `refused ${JSON.stringify(a)}`); assert.ok(pairs.ok(n)); return n; };
+const drop = c => ({ do: "drop", card: card(c) }), match = c => ({ do: "match", card: card(c) }), draw = { do: "draw" };
+
+test("card pairs: seven each and eight for the dealer, for 2 to 4 players", () => {
+  for (const n of [2, 3, 4]) {
+    const s = pairs.newRound(Array(n).fill("x"));
+    assert.deepEqual(s.score, Array(n).fill(0)); assert.deepEqual(s.hands.map(h => h.length), [8, 7, 7, 7].slice(0, n));
+    assert.equal(new Set([...s.hands.flat(), ...s.deck]).size, 52); assert.ok(pairs.ok(s));
+  }
+});
+test("card pairs: everyone drops pairs first; three of a kind keeps one", () => {
+  let s = table(["As Ah 3s 4s 5s 6s 7s 8s", "9s 9h 9d Ts Jh 2s Qs", "Ks 2h 3h 4h 5h 6h 7h"], { set: { phase: "pairs", step: "drop" } });
+  assert.equal(pairs.act(s, 0, drop("3s")), null, "cannot start before the pairs are down");
+  assert.equal(pairs.act(s, 2, { do: "pairs" }), null, "nothing to drop");
+  s = go(s, 1, { do: "pairs" }); assert.equal(s.hands[1].length, 5); assert.equal(s.phase, "pairs");
+  s = go(s, 0, { do: "pairs" }); assert.equal(s.hands[0].length, 6); assert.equal(s.phase, "play"); assert.equal(s.turn, 0); assert.equal(s.step, "drop");
+});
+test("card pairs: a dealer dealt four pairs wins at once, four of a kind included", () => {
+  const s = go(table(["As Ah Ad Ac 3s 3h Ks Kh", "9s 9h 2d Ts Jh 2s Qs"], { set: { phase: "pairs", step: "drop" } }), 0, { do: "pairs" });
+  assert.equal(s.winner, 0); assert.deepEqual(s.score, [1, 0]);
+});
+test("card pairs: only the next player may match, and then drops one more", () => {
+  let s = table(["5s 6s 7s", "Kh 2h 3h", "Kd 4h 8h"], { pile: "Ks", set: { turn: 1 } });
+  assert.equal(pairs.act(s, 2, match("Kd")), null);
+  assert.equal(pairs.act(s, 1, draw), null, "a match must be taken");
+  assert.equal(pairs.act(s, 1, match("2h")), null);
+  s = go(s, 1, match("Kh")); assert.equal(s.step, "drop"); assert.equal(s.turn, 1); assert.deepEqual(s.pile, []);
+  assert.equal(pairs.act(s, 1, drop("Kd")), null, "not in hand");
+  s = go(s, 1, drop("2h")); assert.equal(s.turn, 2); assert.deepEqual(s.hands[1], cards("3h")); assert.deepEqual(s.pile, cards("2h"));
+});
+test("card pairs: no match means draw, then keep it or drop it", () => {
+  const s = go(table(["5s 6s 7s", "Qh 2h 3h"], { pile: "Ks", deck: "9d 9c", set: { turn: 1 } }), 1, draw);
+  assert.equal(s.drawn, card("9d")); assert.equal(pairs.act(s, 1, draw), null);
+  const kept = go(s, 1, drop("2h")); assert.deepEqual([...kept.hands[1]].sort(), cards("Qh 3h 9d").sort()); assert.equal(kept.turn, 0); assert.equal(kept.drawn, null);
+  const passed = go(s, 1, drop("9d")); assert.deepEqual(passed.hands[1], cards("Qh 3h 2h".split(" ").sort((a, b) => "Q23".indexOf(a[0]) - "Q23".indexOf(b[0])).join(" "))); assert.equal(passed.pile.at(-1), card("9d"));
+});
+test("card pairs: a drawn card can make the pair", () => {
+  let s = go(table(["5s 6s 7s", "Qh 2h 3h"], { pile: "Ks", deck: "2d", set: { turn: 1 } }), 1, draw);
+  assert.equal(pairs.act(s, 1, drop("2d")), null, "a match must be taken");
+  s = go(s, 1, match("2h")); assert.equal(s.step, "drop"); assert.deepEqual(s.hands[1], cards("Qh 3h")); assert.deepEqual(s.pile, cards("Ks"));
+});
+test("card pairs: matching the last card wins right away", () => {
+  const s = go(table(["5s 6s 7s", "Kh", "2s 3s 4s"], { pile: "Ks", set: { turn: 1 } }), 1, match("Kh"));
+  assert.equal(s.winner, 1); assert.deepEqual(s.score, [0, 1, 0]);
+  const n = go(s, 2, { do: "next" }); assert.equal(n.dealer, 1); assert.equal(n.turn, 1); assert.equal(n.hands[1].length, 8);
+  const byDraw = go(go(table(["5s 6s 7s", "Kh"], { pile: "2s", deck: "Kd", set: { turn: 1 } }), 1, draw), 1, match("Kh"));
+  assert.equal(byDraw.winner, 1);
+});
+test("card pairs: with one card each, all reveal and any drawn match wins", () => {
+  let s = go(table(["5s 6s", "Kh", "2s"], { pile: "", deck: "9d Tc 2d", set: { turn: 0, step: "drop" } }), 0, drop("6s"));
+  assert.equal(s.phase, "reveal"); assert.equal(s.turn, 1);
+  s = go(s, 1, draw); s = go(s, 2, draw); assert.equal(s.winner, null); assert.equal(s.turn, 0);
+  s = go(s, 0, draw); assert.equal(s.winner, 2); assert.deepEqual(s.score, [0, 0, 1]);
+});
+test("card pairs: the card that starts the reveal counts too", () => {
+  assert.equal(go(table(["5s 6s", "Kh", "6d"], { set: { turn: 0, step: "drop" } }), 0, drop("6s")).winner, 2);
+});
+test("card pairs: ties go to the closest player anticlockwise from the drawer", () => {
+  const tie = (hands, turn) => go(table(hands, { pile: "3s", deck: "Kd", set: { phase: "reveal", turn } }), turn, draw).winner;
+  assert.equal(tie(["Ks", "Kh", "2s", "5s"], 3), 1); // 3 -> 2 -> 1
+  assert.equal(tie(["Ks", "Kh", "2s", "5s"], 2), 1);
+  assert.equal(tie(["Ks", "2s", "5s", "Kh"], 1), 0);
+  assert.equal(tie(["Ks", "Kh", "2s", "5s"], 0), 0); // the drawer is closest of all
+});
+test("card pairs: an empty deck is refilled from the dropped cards, not the one on offer", () => {
+  const s = go(table(["5s 6s 7s", "Qh 2h 3h"], { pile: "9s Ts Ks", deck: "", set: { turn: 1 } }), 1, draw);
+  assert.ok(cards("9s Ts").includes(s.drawn)); assert.deepEqual(s.pile, cards("Ks")); assert.equal(s.deck.length, 1);
+});
+test("card pairs: when no last card can be matched the round is a draw", () => {
+  const s = go(table(["Ks 6s", "Kh"], { pile: "9s", deck: "9h", set: { turn: 0, step: "drop" } }), 0, drop("6s"));
+  assert.equal(s.draw, true); assert.deepEqual(s.score, [0, 0]);
+});
+test("card pairs: other hands, the deck and a drawn card stay secret", () => {
+  const { GAME, plain } = pairs, s = go(table(["5s 6s 7s", "Qh 2h 3h", "8s 9s Js"], { pile: "Ks", set: { turn: 1 } }), 1, draw);
+  const v = plain(GAME.viewFor(s, 2)); assert.ok(pairs.ok(v));
+  assert.deepEqual(v.hands, [[-1, -1, -1], [-1, -1, -1], s.hands[2]]); assert.equal(v.drawn, -1); assert.equal(v.deck, s.deck.length);
+  assert.equal(plain(GAME.viewFor(s, 1)).drawn, s.drawn);
+});
+test("card pairs: bad actions and bad boards are refused", () => {
+  const s = table(["5s 6s 7s", "Qh 2h 3h"], { pile: "Ks", set: { turn: 1 } });
+  for (const a of [{ do: "drop" }, { do: "match", card: "x" }, { do: "drop", card: -1 }, { do: "play" }, { do: "restart" }, {}, { do: "pairs" }]) assert.equal(pairs.act(s, 1, a), null);
+  for (const bad of [{ ...s, hands: [[99], [1]] }, { ...s, hands: [[1]] }, { ...s, pile: "x" }, { ...s, phase: "z" }, { ...s, turn: 2 }, { ...s, names: Array(5).fill("a") }, { ...s, dealer: 7 }]) assert.equal(pairs.ok(bad), false);
+});
+test("card pairs: leaving players out deals again and keeps scores", () => {
+  const s = { ...table(["5s 6s 7s", "Qh 2h 3h", "8s 9s Js"], { pile: "Ks" }), score: [1, 2, 3], dealer: 2 };
+  const n = pairs.plain(pairs.GAME.without(s, [1]));
+  assert.deepEqual(n.names, ["P0", "P2"]); assert.deepEqual(n.score, [1, 3]); assert.equal(n.dealer, 1); assert.deepEqual(n.hands.map(h => h.length), [7, 8]); assert.ok(pairs.ok(n));
+});
+test("card pairs: hundreds of random games all finish with every card accounted for", () => {
+  const seen = { win: 0, draw: 0, reveal: 0 };
+  for (let k = 0; k < 400; k++) {
+    const n = 2 + k % 3; let s = pairs.newRound(Array(n).fill("x"), Array(n).fill(0), 1), i = 0, revealed = false;
+    for (; !pairs.over(s); i++) {
+      assert.ok(i < 3000, "never ended");
+      const all = [...s.hands.flat(), ...s.deck, ...s.pile, ...s.pairs.flat(2), ...(s.drawn === null ? [] : [s.drawn])];
+      assert.equal(all.length, 52); assert.equal(new Set(all).size, 52);
+      if (s.phase === "reveal") revealed = true;
+      const seat = s.phase === "pairs" ? s.hands.findIndex(h => new Set(h.map(c => c % 13)).size < h.length) : s.turn;
+      const pick = s.drawn === null ? s.hands[seat] : [...s.hands[seat], s.drawn];
+      const options = [{ do: "pairs" }, { do: "draw" }, ...pick.map(c => ({ do: "match", card: c })), ...pick.map(c => ({ do: "drop", card: c }))].map(a => pairs.act(s, seat, a)).filter(Boolean);
+      assert.ok(options.length, "nothing possible"); s = options[Math.random() * options.length | 0];
+      for (let v = 0; v < n; v++) if (i % 7 === 0) assert.ok(pairs.ok(pairs.plain(pairs.GAME.viewFor(s, v))));
+    }
+    seen[s.draw ? "draw" : "win"]++; if (revealed) seen.reveal++;
+  }
+  assert.ok(seen.win > 300 && seen.reveal > 0, JSON.stringify(seen));
 });

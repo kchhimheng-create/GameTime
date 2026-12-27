@@ -52,14 +52,13 @@ label{display:block;font-weight:700;margin-bottom:6px}
 .join input::placeholder{text-transform:none}
 .error{background:#fff;color:var(--ink);border:3px solid var(--ink);border-radius:16px;padding:12px 16px;font-weight:600}
 .demo{width:min(100%,400px);margin:auto;position:relative}
-.bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:10px;width:100%;max-width:620px;align-self:start}
+.bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:10px;width:100%;max-width:820px;align-self:start}
 .bar a{border:3px solid var(--ink);border-radius:16px;padding:9px 14px;color:var(--ink);font-weight:700;text-decoration:none;transition:transform 160ms var(--ease-out),background-color 160ms ease}
 .bar small{display:block;font-size:15px;font-weight:500}
 .bar a[aria-current]{background:var(--yellow);box-shadow:inset 0 0 0 2px var(--ink)}
 .bar a:active{transform:scale(.97)}
 @media (hover:hover) and (pointer:fine){.bar a:not([aria-current]):hover{background:var(--butter)}}
-@media (max-width:420px){.bar{gap:6px} .bar a{padding:8px 9px} .bar small{font-size:14px}}
-@media (max-width:360px){.bar a{padding:8px 6px;font-size:15px;white-space:nowrap} .bar small{font-size:13px}}
+@media (max-width:560px){.bar{grid-template-columns:1fr 1fr;gap:8px}}
 @media (min-width:860px){
   #home{grid-template-columns:1.1fr 1fr;grid-template-rows:auto 1fr;min-height:calc(100dvh - 40px)}
   .bar{grid-column:1/-1}
@@ -76,6 +75,11 @@ label{display:block;font-weight:700;margin-bottom:6px}
 }
 .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 #link{max-width:min(90vw,460px);overflow-wrap:anywhere;font-weight:600}
+
+.who{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:460px}
+.who li{border:3px dashed var(--ink);border-radius:16px;padding:8px 16px;font-weight:700;opacity:.55}
+.who li.in{border-style:solid;opacity:1;background:var(--seat);color:var(--ink)}
+.who li.in:nth-child(2){color:#fff}
 
 /* ---------- game ---------- */
 #game{display:grid;justify-items:center;align-content:center;gap:clamp(12px,2.4vh,24px);min-height:calc(100dvh - 40px)}
