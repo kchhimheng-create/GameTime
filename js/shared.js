@@ -388,12 +388,14 @@ function lobby(title, busy) {
   $("link").textContent = busy ? "" : location.protocol === "file:" ? "They can join with this code. The invite link works once the page is online." : inviteLink();
   $("copy").hidden = !!busy; $("copy").textContent = "Copy invite link";
   $("start").hidden = $("who").hidden = true;
-  drawQr(busy || location.protocol === "file:" ? "" : inviteLink());
+  drawQr(busy ? "" : inviteLink());
   show("lobby");
 }
+/* Loaded from here, not the pages, so a page the browser saved earlier still gets it. */
+document.head.append(Object.assign(document.createElement("script"), { src: "js/qrcode.js", onload() { if (mode === "host" && !state && !$("copy").hidden) drawQr(inviteLink()); } }));
 /* The invite link as a QR code, drawn here so the link isn't sent anywhere. */
 function drawQr(link) {
-  $("qr").hidden = !link || typeof qrcode === "undefined"; if ($("qr").hidden) return;
+  $("qr").hidden = !link || location.protocol === "file:" || !window.qrcode; if ($("qr").hidden) return;
   const q = qrcode(0, "M"); q.addData(link); q.make();
   const n = q.getModuleCount(); let d = "";
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`; // 4 squares of white all round, which scanners need
