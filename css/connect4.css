@@ -1,0 +1,22 @@
+/* ---------- the board ---------- */
+.rack{
+  grid-column:1/-1;position:relative;display:grid;grid-template-columns:repeat(7,1fr);
+  background:var(--yellow);border:4px solid var(--ink);border-bottom-width:12px;border-radius:28px;padding:2.5%;
+}
+.col{display:grid;border:0;padding:0;background:none;border-radius:16px;cursor:default;min-width:0}
+.col.can{cursor:pointer}
+.col:focus-visible{z-index:1;outline-offset:-2px}
+.hole{display:block;aspect-ratio:1;margin:6%;border-radius:50%;background:var(--butter);transition:background-color 200ms ease}
+.hole.last,.hole.won{background:#fff;box-shadow:0 0 0 3px #fff}
+@media (hover:hover) and (pointer:fine){.col.can:hover .hole:not(.last){background:#fff3c4}}
+
+/* The layer covers the holes exactly, so pieces are placed in percentages. */
+.layer{position:absolute;inset:0;margin:2.5%;pointer-events:none}
+.layer .piece{width:calc(100%/7);height:calc(100%/6);padding:1.2%}
+.piece.ghost{opacity:.4}
+
+.stage{width:min(100vw - 40px,62dvh,560px)}
+@media (min-width:860px){
+  .stage{width:auto;grid-template-columns:170px min(68dvh,620px,100vw - 440px) 170px}
+  .stage .rack{grid-column:2;grid-row:1}
+}

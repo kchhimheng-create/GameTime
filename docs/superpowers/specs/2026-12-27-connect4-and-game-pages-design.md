@@ -44,7 +44,8 @@ owner wrote "external css and json"; we read "json" as JavaScript.
 | `css/classic.css`, `css/infinite.css`, `css/connect4.css` | Each game's board |
 | `js/peerjs.min.js` | The bundled library, unchanged, with its licence comment |
 | `js/games.js` | The game list: id, button label, small text, page. The top bar is built from it |
-| `js/shared.js` | Common markup, storage, piece drawing, page colour, celebration, turns, scores, restarts, lobby, online play |
+| `js/turns.js` | Turns, scores, restarts and checking of received states; no page code, so it can be tested in Node |
+| `js/shared.js` | Common markup, storage, piece drawing, page colour, celebration, lobby, online play |
 | `js/classic.js`, `js/infinite.js`, `js/connect4.js` | Each game's rules, board drawing, hints and home demo |
 
 Each game script gives the shared code one object with the same parts: the empty board, "play this
@@ -59,6 +60,11 @@ winning pieces and home demo. Shared code contains no per-game branches.
 - Fits a 320px-wide phone without sideways scrolling.
 - The typed name is saved as it is typed, so it survives switching pages.
 - The big title is "Tic Tac Move" on Classic and Infinite, and "Connect 4" on its page.
+
+## Khmer instructions
+Added at the owner's request: each home page shows a short, simple Khmer version of the rules under the
+English. The site's fonts have no Khmer letters, so Khmer uses Kantumruy Pro (SIL Open Font License),
+embedded like the others.
 
 ## Connect 4
 - 7 columns, 6 rows. Players alternate dropping a piece; it lands on the lowest open square.

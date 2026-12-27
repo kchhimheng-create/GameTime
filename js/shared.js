@@ -1,0 +1,362 @@
+"use strict";
+/* Everything the games share: the page's layout, online play, turns on screen, the lobby and the home screen.
+   Loads last, after GAME (see turns.js) is defined. */
+/* Leave empty to use the free public PeerJS service, or point it at your own PeerServer. */
+const PEER_OPTIONS = {};
+
+const $ = id => document.getElementById(id);
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const EASE_OUT = "cubic-bezier(.23,1,.32,1)", EASE_IN_OUT = "cubic-bezier(.77,0,.175,1)";
+const store = {
+  get(area, k){ try { return JSON.parse(window[area].getItem(k)); } catch { return null; } },
+  set(area, k, v){ try { v == null ? window[area].removeItem(k) : window[area].setItem(k, JSON.stringify(v)); } catch {} }
+};
+
+/* ================= layout ================= */
+document.querySelector("main").innerHTML = `
+  <section id="home">
+    <nav class="bar" id="bar" aria-label="Games"></nav>
+    <div>
+      <h1 id="title"></h1>
+      <p class="lead" id="lead"></p>
+      <p class="lead km" id="km" lang="km"></p>
+      <div class="form">
+        <p class="error" id="error" role="alert" hidden></p>
+        <div><label for="nick">Your name</label><input id="nick" maxlength="14" autocomplete="nickname" placeholder="What should we call you?"></div>
+        <button class="btn main" id="joinInvite" hidden></button>
+        <button class="btn main" id="create">Create a room</button>
+        <form class="join" id="joinForm">
+          <input id="codeIn" aria-label="Room code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Room code">
+          <button class="btn">Join room</button>
+        </form>
+        <button class="btn quiet" id="local">Play on this screen</button>
+        <button class="btn quiet" id="other" hidden>Start a different game</button>
+      </div>
+    </div>
+    <div class="demo" id="demo" aria-hidden="true"></div>
+  </section>
+
+  <section id="lobby" hidden>
+    <h2 id="lobbyTitle"></h2>
+    <div class="code" id="code"></div>
+    <p id="link"></p>
+    <div class="row"><button class="btn main" id="copy">Copy invite link</button><button class="btn" id="cancel">Cancel</button></div>
+  </section>
+
+  <section id="game" hidden>
+    <div class="say" aria-live="polite"><h2 id="headline"></h2><p id="hint"></p></div>
+    <div class="stage" id="stage">
+      <div class="player"><span class="name"></span><span class="score">0</span></div>
+      <div class="player"><span class="name"></span><span class="score">0</span></div>
+    </div>
+    <p class="sr" id="spoken" aria-live="polite"></p>
+    <div class="foot">
+      <p id="note" role="status" hidden></p>
+      <button class="btn main" id="next" hidden>Next round</button>
+      <button class="btn main" id="accept" hidden>Restart round</button>
+      <button class="btn" id="decline" hidden>Keep playing</button>
+      <button class="btn quiet" id="restart">Restart round</button>
+      <button class="btn quiet" id="leave">Leave</button>
+    </div>
+  </section>`;
+$("title").textContent = GAME.title;
+$("lead").textContent = GAME.lead;
+$("km").textContent = GAME.km;
+$("bar").replaceChildren(...GAMES.map(g => {
+  const a = document.createElement("a"), small = document.createElement("small");
+  a.href = g.page; if (g.id === GAME.id) a.setAttribute("aria-current", "page");
+  small.textContent = g.small; a.append(g.label, small); return a;
+}));
+
+/* ================= pieces ================= */
+const eyes = (x1, x2, y) => `
+  <g class="open"><circle cx="${x1}" cy="${y}" r="8.5" fill="#fff"/><circle cx="${x2}" cy="${y}" r="8.5" fill="#fff"/>
+  <g class="pupils"><circle cx="${x1}" cy="${y}" r="4.6" fill="#210b45"/><circle cx="${x2}" cy="${y}" r="4.6" fill="#210b45"/></g></g>
+  <g class="shut" fill="none" stroke="#210b45" stroke-width="3.6" stroke-linecap="round"><path d="M${x1-6} ${y}q6 6 12 0M${x2-6} ${y}q6 6 12 0"/></g>`;
+const shape = (side, face = true) => side === 0
+  ? `<svg viewBox="0 0 100 100"><g fill="none" stroke-linecap="round"><path d="M27 27 73 73M73 27 27 73" stroke="#210b45" stroke-width="38"/><path d="M27 27 73 73M73 27 27 73" stroke="#ff4f8b" stroke-width="29"/><path d="M21 27q0-6 6-6" stroke="#fff" stroke-width="4" opacity=".8"/></g>${face ? eyes(40, 60, 48) : ""}</svg>`
+  : `<svg viewBox="0 0 100 100"><g fill="none" stroke-linecap="round"><circle cx="50" cy="50" r="28.5" stroke="#210b45" stroke-width="35"/><circle cx="50" cy="50" r="28.5" stroke="#3d5afe" stroke-width="26"/><path d="M14.5 43q2-9 8-15" stroke="#fff" stroke-width="4" opacity=".8"/></g>${face ? eyes(39, 61, 24) : ""}</svg>`;
+
+/* ================= page colour ================= */
+const PAGE = { mint: ["#1fcfa8", "#210b45"], 0: ["#ff4f8b", "#210b45"], 1: ["#3d5afe", "#ffffff"] };
+let pageNow = "mint";
+function flood(key, from) {
+  if (key === pageNow) return;
+  pageNow = key;
+  const [bg, on] = PAGE[key], r = from && from.getBoundingClientRect();
+  const x = r ? r.left + r.width / 2 : innerWidth / 2, y = r ? r.top + r.height / 2 : innerHeight / 2;
+  const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const d = document.createElement("div"); d.className = "flood"; d.style.background = bg; document.body.append(d);
+  document.body.style.setProperty("--on", on);
+  const done = () => { if (pageNow === key) document.body.style.background = bg; d.remove(); };
+  d.animate(calm.matches ? [{ opacity: 0 }, { opacity: 1 }]
+    : [{ clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(${reach}px at ${x}px ${y}px)` }],
+    { duration: calm.matches ? 200 : 600, delay: from && !calm.matches ? 260 : 0, easing: EASE_IN_OUT, fill: "both" }).finished.then(done, done);
+}
+
+function celebrate(side, pieces) { // pieces: the winning ones, in line order
+  if (calm.matches) return;
+  pieces.forEach((e, i) => {
+    e.firstChild.animate([{ transform: "none" }, { transform: "translateY(-34%) rotate(10deg)" }, { transform: "none" }],
+      { duration: 460, iterations: 3, delay: 440 + i * 90, easing: "ease-in-out" });
+  });
+  setTimeout(() => {
+    for (let i = 0; i < 48; i++) {
+      const r = pieces[i % pieces.length].getBoundingClientRect(), b = document.createElement("div");
+      b.className = "bit"; b.innerHTML = GAME.piece(i % 4 ? side : 1 - side, false); document.body.append(b);
+      const x = r.left + r.width / 2 - 15, y = r.top + r.height / 2 - 15, a = Math.random() * 6.28, v = 120 + Math.random() * 320;
+      const px = x + Math.cos(a) * v, py = y + Math.sin(a) * v * .8 - 120, spin = Math.random() * 720 - 360;
+      b.animate([
+        { transform: `translate(${x}px,${y}px) scale(.5)`, opacity: 1, easing: EASE_OUT },
+        { transform: `translate(${px}px,${py}px) rotate(${spin / 2}deg) scale(${.6 + Math.random() * .8})`, opacity: 1, offset: .4, easing: "cubic-bezier(.5,0,.9,.6)" },
+        { transform: `translate(${px + Math.cos(a) * 60}px,${py + innerHeight * .7}px) rotate(${spin}deg) scale(.6)`, opacity: 0 }
+      ], { duration: 1700 + Math.random() * 700 }).finished.then(() => b.remove());
+    }
+  }, 460);
+}
+
+/* ================= game screen ================= */
+let mode = null;      // "local" | "host" | "guest"
+let state = null, drawn = null;
+const view = GAME.mount($("stage")), demo = GAME.mountDemo($("demo"));
+const panels = [...document.querySelectorAll(".player")];
+
+const me = () => mode === "local" ? state.turn : mode === "host" ? 0 : 1;
+const online = () => mode !== "local";
+const nameOf = i => state.names[i] || ["Pink", "Blue"][i];
+
+function show(screen) {
+  for (const v of ["home", "lobby", "game"]) $(v).hidden = v !== screen;
+  if (screen !== "game") { flood("mint"); drawn = null; }
+  demo.run(screen === "home");
+}
+
+function render() {
+  if (!state) return;
+  if ($("game").hidden) show("game");
+  const s = state, side = me(), linked = !online() || net.up, ended = over(s);
+  const myGo = linked && !ended && s.turn === side, other = nameOf(1 - side);
+  view.draw(s, { side, myGo, animate: !!drawn });
+
+  $("headline").textContent = s.draw ? "It’s a draw"
+    : s.winner !== null ? (online() && s.winner === side ? "You win!" : `${nameOf(s.winner)} wins!`)
+    : online() && s.turn === side ? "Your turn" : `${nameOf(s.turn)}’s turn`;
+  $("hint").textContent = ended ? `${nameOf(s.round % 2)} starts the next round.`
+    : !linked ? "The game is paused." : view.hint(s, { side, myGo, other });
+
+  panels.forEach((p, i) => {
+    p.classList.toggle("on", s.draw || (s.winner !== null ? s.winner === i : s.turn === i));
+    p.querySelector(".name").textContent = online() && i === side ? "You" : nameOf(i);
+    const sc = p.querySelector(".score");
+    if (sc.textContent !== String(s.score[i])) {
+      sc.textContent = s.score[i];
+      if (s.score[i] && !calm.matches) sc.animate([{ transform: "scale(1.7) rotate(-10deg)" }, { transform: "none" }], { duration: 500, easing: EASE_OUT });
+    }
+  });
+
+  flood(s.draw ? "mint" : s.winner !== null ? s.winner : s.turn, drawn && view.lastPiece(s) || null);
+  if (drawn && drawn.winner === null && s.winner !== null) celebrate(s.winner, view.winners(s));
+  drawn = s;
+
+  const asked = online() && s.ask === 1 - side, asking = online() && s.ask === side;
+  const note = !linked ? (mode === "host" ? `${other} disconnected. Waiting for them to come back.` : "Connection lost. Reconnecting…")
+    : asked ? `${other} wants to restart this round.` : asking ? `Asked ${other} to restart.` : "";
+  $("note").textContent = note; $("note").hidden = !note;
+  $("next").hidden = !ended || !linked;
+  $("accept").hidden = $("decline").hidden = !(asked && linked);
+  $("restart").hidden = ended || !linked || asked || asking || !GAME.started(s);
+}
+
+function doAct(a) {
+  if (!state || online() && !net.up) return;
+  const next = act(state, me(), a);
+  if (!next) return;
+  state = next;
+  if (mode === "guest") send({ t: "act", a });
+  if (mode === "host") share();
+  render();
+}
+
+$("next").onclick = () => doAct({ do: "next" });
+$("restart").onclick = () => { if (mode === "local") { state = freshLike(state, state.round); render(); } else doAct({ do: "restart" }); };
+$("accept").onclick = () => doAct({ do: "restart" });
+$("decline").onclick = () => doAct({ do: "decline" });
+$("leave").onclick = $("cancel").onclick = () => goHome();
+
+/* ================= online play =================
+   The host's browser keeps the official game. The guest sends actions; the host checks them and sends back the result. */
+const net = { peer: null, conn: null, up: false, seen: 0, code: "", guestId: null, gen: 0, since: 0, everUp: false };
+const ROOM = "tic-tac-move-3x3-";
+const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ";
+const cleanCode = c => String(c || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 5);
+const cleanName = n => String(n || "").replace(/\s+/g, " ").trim().slice(0, 14);
+const newCode = () => Array.from(crypto.getRandomValues(new Uint32Array(5)), n => LETTERS[n % LETTERS.length]).join("");
+const send = m => { if (net.conn && net.conn.open) net.conn.send(m); };
+const save = () => store.set("sessionStorage", "ttm-room", mode === "host" || mode === "guest" ? { mode, code: net.code, kind: GAME.id, state, guestId: net.guestId } : null);
+const share = () => { send({ t: "state", s: state }); save(); };
+
+function hangUp() {
+  net.gen++; net.up = false; net.everUp = false;
+  if (net.peer) net.peer.destroy();
+  net.peer = net.conn = null;
+}
+function goHome(message) {
+  send({ t: "bye" });
+  const old = net.peer; net.peer = null; hangUp();
+  if (old) setTimeout(() => old.destroy(), 400); // give the goodbye time to leave
+  mode = null; state = null; net.guestId = null; save();
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  setInvite();
+  $("error").textContent = message || ""; $("error").hidden = !message;
+  show("home");
+}
+const NO_SERVICE = "Can’t reach the connection service. Check your internet and try again, or play on this screen.";
+
+function host(code, resuming) {
+  hangUp(); const gen = net.gen, live = () => gen === net.gen;
+  mode = "host"; net.code = code;
+  if (state) render(); else lobby("Opening your room…", true);
+  const p = net.peer = new Peer(ROOM + code, PEER_OPTIONS);
+  let opened = false;
+  p.on("open", () => { if (!live()) return; opened = true; save(); if (!state) lobby("Send this to your co-worker"); });
+  p.on("connection", c => {
+    c.on("data", m => {
+      if (!live() || !m) return;
+      if (m.t === "hello") {
+        const id = String(m.id).slice(0, 40);
+        if (net.up && net.conn !== c && net.guestId !== id) { c.send({ t: "full" }); setTimeout(() => c.close(), 500); return; }
+        const names = [myName(), cleanName(m.name)];
+        state = state && net.guestId === id ? { ...state, names } : newRound(names);
+        net.conn = c; net.guestId = id; net.up = true; net.seen = Date.now();
+        share(); render();
+      } else if (c === net.conn) {
+        net.seen = Date.now();
+        if (m.t === "act") { const n = act(state, 1, m.a); if (n) state = n; share(); render(); }
+        if (m.t === "bye") drop();
+      }
+    });
+    c.on("close", () => { if (live() && c === net.conn) drop(); });
+  });
+  keepListed(p, live, () => opened, () => host(code, true));
+  p.on("error", e => {
+    if (!live()) return;
+    if (e.type === "unavailable-id") return resuming ? later(live, 3000, () => host(code, true)) : host(newCode());
+    if (!opened && !resuming && e.type !== "peer-unavailable") goHome(NO_SERVICE);
+  });
+}
+
+function join(code, resuming) {
+  hangUp(); const gen = net.gen, live = () => gen === net.gen;
+  mode = "guest"; net.code = code; net.everUp = !!resuming;
+  history.replaceState(null, "", "#" + code);
+  if (state) render(); else lobby("Joining the room…", true);
+  const p = net.peer = new Peer(PEER_OPTIONS);
+  let opened = false;
+  const call = () => {
+    if (!live() || p.destroyed || p.disconnected) return;
+    if (net.conn) { const old = net.conn; net.conn = null; old.close(); }
+    const c = net.conn = p.connect(ROOM + code, { reliable: true });
+    net.since = Date.now();
+    c.on("open", () => { if (live() && c === net.conn) c.send({ t: "hello", name: myName(), id: myId() }); });
+    c.on("data", m => {
+      if (!live() || c !== net.conn || !m) return;
+      net.seen = Date.now();
+      if (m.t === "full") goHome(`Room ${code} already has two players.`);
+      if (m.t === "bye") goHome("The other player closed the room.");
+      if (m.t === "state" && m.s && m.s.kind !== GAME.id) return changeGame(m.s.kind, code);
+      if (m.t === "state" && validState(m.s)) { net.up = net.everUp = true; state = m.s; save(); render(); }
+    });
+    c.on("close", () => { if (live() && c === net.conn) drop(); });
+  };
+  net.call = call;
+  p.on("open", () => { if (!live()) return; const first = !opened; opened = true; if (first || !net.up) call(); });
+  keepListed(p, live, () => opened, () => join(code, true));
+  p.on("error", e => {
+    if (!live()) return;
+    if (e.type === "peer-unavailable") return net.everUp ? later(live, 3000, () => net.up || call()) : goHome(`There’s no open room called ${code}. Check the code, or ask for a new link.`);
+    if (!opened && !resuming) goHome(NO_SERVICE);
+  });
+}
+
+/* The room is playing another game: go to that game's page, which picks up the saved room and joins it. */
+function changeGame(kind, code) {
+  const game = GAMES.find(g => g.id === kind);
+  if (!game) return goHome("This page doesn’t know that game. Refresh it and try again.");
+  hangUp();
+  store.set("sessionStorage", "ttm-room", { mode: "guest", code, kind, moved: true });
+  location.href = game.page + "#" + code;
+}
+
+/* Phones drop the lookup service when you switch apps to paste the link, so keep re-registering. */
+function keepListed(p, live, opened, rebuild) {
+  p.on("disconnected", () => later(live, 2000, () => { if (p.destroyed) rebuild(); else if (p.disconnected) p.reconnect(); }));
+  p.on("close", () => { if (live()) later(live, 3000, rebuild); });
+}
+const later = (live, ms, fn) => setTimeout(() => { if (live()) fn(); }, ms);
+function drop() {
+  net.up = false; const c = net.conn; net.conn = null; if (c) c.close();
+  render();
+  if (mode === "guest") { const g = net.gen; later(() => g === net.gen, 1500, () => net.up || net.call()); }
+}
+setInterval(() => {
+  if (!online() || !net.peer) return;
+  if (net.up) { send({ t: "ping" }); if (Date.now() - net.seen > 15000) drop(); }
+  else if (mode === "guest" && net.conn && Date.now() - net.since > 15000) {
+    if (net.everUp) net.call();
+    else goHome("Found the room but couldn’t connect to it. A VPN or office firewall may be blocking it, so try another network.");
+  }
+}, 3000);
+addEventListener("pagehide", () => { if (net.peer) net.peer.destroy(); });
+addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+
+const myName = () => cleanName($("nick").value);
+function myId() {
+  let id = store.get("localStorage", "ttm-id");
+  if (!id) store.set("localStorage", "ttm-id", id = myId.now ||= Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(36)).join(""));
+  return id;
+}
+
+/* ================= lobby and home ================= */
+const inviteLink = () => location.href.split("#")[0] + "#" + net.code;
+function lobby(title, busy) {
+  $("lobbyTitle").textContent = title;
+  $("code").replaceChildren(...[...net.code].map(l => Object.assign(document.createElement("span"), { textContent: l })));
+  $("link").textContent = busy ? "" : location.protocol === "file:" ? "They can join with this code. The invite link works once the page is online." : inviteLink();
+  $("copy").hidden = !!busy; $("copy").textContent = "Copy invite link";
+  show("lobby");
+}
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(inviteLink()); $("copy").textContent = "Invite link copied"; }
+  catch { getSelection().selectAllChildren($("link")); $("copy").textContent = "Press Ctrl+C to copy"; }
+};
+
+let invited = "";
+function setInvite() {
+  invited = cleanCode(location.hash.slice(1)); if (invited.length !== 5) invited = "";
+  $("joinInvite").hidden = !invited; $("joinInvite").textContent = `Join room ${invited}`;
+  for (const id of ["bar", "create", "joinForm", "local"]) $(id).hidden = !!invited;
+  $("other").hidden = !invited;
+  $("home").classList.toggle("invited", !!invited);
+}
+$("other").onclick = () => goHome();
+const begin = () => { $("error").hidden = true; store.set("localStorage", "ttm-name", myName()); state = null; net.guestId = null; };
+$("create").onclick = () => { begin(); host(newCode()); };
+$("joinInvite").onclick = () => { begin(); join(invited); };
+$("joinForm").onsubmit = e => {
+  e.preventDefault(); const c = cleanCode($("codeIn").value);
+  if (c.length !== 5) { $("error").textContent = "Room codes are five letters, like KTPWM."; $("error").hidden = false; return; }
+  begin(); join(c);
+};
+$("local").onclick = () => { begin(); mode = "local"; state = newRound([myName(), ""]); render(); };
+addEventListener("hashchange", () => { if (!mode) setInvite(); });
+
+/* ================= start ================= */
+$("nick").value = cleanName(store.get("localStorage", "ttm-name"));
+$("nick").oninput = () => store.set("localStorage", "ttm-name", myName()); // keep it when changing games
+setInvite();
+const saved = store.get("sessionStorage", "ttm-room");
+if (saved && saved.code && saved.kind === GAME.id && (!invited || invited === saved.code)) { // refreshed mid-game, or sent here from another game's page
+  if (validState(saved.state)) state = saved.state;
+  net.guestId = saved.guestId;
+  saved.mode === "host" ? host(saved.code, true) : join(saved.code, !saved.moved);
+} else show("home");
