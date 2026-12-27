@@ -1,8 +1,14 @@
 "use strict";
 /* Everything the games share: the page's layout, online play, turns on screen, the lobby and the home screen.
    Loads last, after GAME (see turns.js) is defined. */
-/* Leave empty to use the free public PeerJS service, or point it at your own PeerServer. */
-const PEER_OPTIONS = {};
+/* Room codes go through the free public PeerJS service. Players then connect directly when they can; when a network
+   blocks that, the game goes through the relay (a free ExpressTURN account). These details are public by nature: anyone
+   can read them here. If the relay stops working, make new ones at expressturn.com and replace them. */
+const RELAY = { username: "000000002113827966", credential: "GkpuVY9lF7MwAGP2YTSrsgClbXY=" };
+const PEER_OPTIONS = { config: { iceServers: [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: ["turn:free.expressturn.com:3478", "turn:free.expressturn.com:3478?transport=tcp"], ...RELAY }
+] } };
 
 const $ = id => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
