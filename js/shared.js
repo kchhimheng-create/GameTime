@@ -40,6 +40,7 @@ document.querySelector("main").innerHTML = `
   <section id="lobby" hidden>
     <h2 id="lobbyTitle"></h2>
     <div class="code" id="code"></div>
+    <figure class="qr" id="qr" hidden><div role="img" aria-label="QR code of the invite link"></div><figcaption>Scan to join</figcaption></figure>
     <p id="link"></p>
     <ul class="who" id="who" aria-live="polite" hidden></ul>
     <div class="row"><button class="btn main" id="start" hidden></button><button class="btn main" id="copy">Copy invite link</button><button class="btn" id="cancel">Cancel</button></div>
@@ -323,7 +324,7 @@ function join(code, resuming) {
       if (m.t === "wait" && Array.isArray(m.names)) {
         net.up = net.everUp = true; state = null; save();
         lobby("You’re in!"); showWho(m.names.slice(0, MAX).map(cleanName), m.seat);
-        $("link").textContent = `Waiting for ${cleanName(m.names[0]) || COLOURS[0]} to start the game.`; $("copy").hidden = true;
+        $("link").textContent = `Waiting for ${cleanName(m.names[0]) || COLOURS[0]} to start the game.`; $("copy").hidden = $("qr").hidden = true;
       }
     });
     c.on("close", () => { if (live() && c === net.conn) drop(); });
@@ -387,7 +388,16 @@ function lobby(title, busy) {
   $("link").textContent = busy ? "" : location.protocol === "file:" ? "They can join with this code. The invite link works once the page is online." : inviteLink();
   $("copy").hidden = !!busy; $("copy").textContent = "Copy invite link";
   $("start").hidden = $("who").hidden = true;
+  drawQr(busy || location.protocol === "file:" ? "" : inviteLink());
   show("lobby");
+}
+/* The invite link as a QR code, drawn here so the link isn't sent anywhere. */
+function drawQr(link) {
+  $("qr").hidden = !link || typeof qrcode === "undefined"; if ($("qr").hidden) return;
+  const q = qrcode(0, "M"); q.addData(link); q.make();
+  const n = q.getModuleCount(); let d = "";
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`; // 4 squares of white all round, which scanners need
+  $("qr").firstChild.innerHTML = `<svg viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges"><path d="${d}"/></svg>`;
 }
 function hostLobby() {
   lobby(MAX > 2 ? "Send this to your friends" : "Send this to your co-worker");

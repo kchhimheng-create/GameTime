@@ -76,6 +76,9 @@ label{display:block;font-weight:700;margin-bottom:6px}
 .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 #link{max-width:min(90vw,460px);overflow-wrap:anywhere;font-weight:600}
 
+.qr{margin:0;font-weight:700}
+.qr div{width:min(200px,54vw);aspect-ratio:1;margin:0 auto 6px;background:#fff;border:4px solid var(--ink);border-radius:20px;overflow:hidden}
+.qr svg{display:block;width:100%;height:100%;fill:var(--ink)}
 .who{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:460px}
 .who li{border:3px dashed var(--ink);border-radius:16px;padding:8px 16px;font-weight:700;opacity:.55}
 .who li.in{border-style:solid;opacity:1;background:var(--seat);color:var(--ink)}
