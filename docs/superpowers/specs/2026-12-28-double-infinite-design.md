@@ -5,7 +5,7 @@
 
 ## Rules
 - Endless map, two players, taking turns. Five of your pieces in a row, in any direction, is a row: 1 point and an extra move.
-- **Revised by the user after playing:** a new row may pass through a piece of your finished row, whether that piece is the finished row's end or middle. The shared piece must be inside the new row: a new row can't start or end on it, and can't reuse a finished row along the same line.
+- **Revised by the user after playing:** a new row may share a piece with your finished row, unless that piece is at the end of both. So it may pass through a finished row's end or middle, and may start or end on its middle. It can't reuse a finished row along the same line.
 - A diagonal still can't slip between the squares of a finished diagonal, either player's. *(my call)*
 - Every other piece stays in play. Squares themselves are never blocked: you may place anywhere empty.
 - An extra move that makes another row gives another extra move. *(my call)*

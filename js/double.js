@@ -1,17 +1,18 @@
 "use strict";
 /* ================= Double Infinite: the endless map, and the game goes on after five in a row =================
    by[i] is the player who played moves[i]. rows lists the finished rows, each { side, squares }, squares in order.
-   A later row may pass through a finished row's piece, but can't start or end on one, run along the same line,
+   A later row may share a piece with a finished row, unless that piece is at the end of both. It can't run along the same line,
    or slip diagonally between two of its squares. */
 const between = (a, b) => `${a[0] + b[0]},${a[1] + b[1]}`; // the point halfway between two squares, doubled to stay whole
 
 /* The rows that move n, normally the newest, finishes: at most one in each direction, of exactly five pieces. */
 function newRows({ moves, by, rows }, n = moves.length - 1) {
   const side = by[n], own = new Set(moves.filter((_, i) => by[i] === side).map(String));
-  const locked = new Set(), crossed = new Set();
-  for (const { squares } of rows) squares.forEach((q, i) => { locked.add(String(q)); if (i) crossed.add(between(squares[i - 1], q)); });
+  const ends = new Set(rows.flatMap(({ squares }) => [String(squares[0]), String(squares[squares.length - 1])])), crossed = new Set();
+  for (const { squares } of rows) squares.forEach((q, i) => { if (i) crossed.add(between(squares[i - 1], q)); });
   return [[1,0],[0,1],[1,1],[1,-1]].map(([dx, dy]) => {
     const along = new Set(rows.filter(({ squares: [a, b] }) => (b[0] - a[0]) * dy === (b[1] - a[1]) * dx).flatMap(r => r.squares.map(String))); // finished rows in this same direction
+    if (along.has(String(moves[n]))) return null;
     const reach = way => { // own pieces from the move outwards
       const out = [];
       for (let a = moves[n]; ;) {
@@ -22,9 +23,9 @@ function newRows({ moves, by, rows }, n = moves.length - 1) {
       return out;
     };
     const back = reach(-1).reverse(), run = [...back, moves[n], ...reach(1)];
-    for (let i = Math.max(0, back.length - 4); i <= back.length; i++) { // the first five that include the move and don't start or end on a finished row
+    for (let i = Math.max(0, back.length - 4); i <= back.length; i++) { // the first five that include the move and don't join a finished row end to end
       const five = run.slice(i, i + 5);
-      if (five.length === 5 && !locked.has(String(five[0])) && !locked.has(String(five[4]))) return five;
+      if (five.length === 5 && !ends.has(String(five[0])) && !ends.has(String(five[4]))) return five;
     }
   }).filter(Boolean).map(squares => ({ side, squares }));
 }
@@ -36,8 +37,8 @@ const finish = s => {
 
 const GAME = {
   id: "double", title: "Double Infinite", canEnd: true,
-  lead: "Five in a row scores and gives you an extra move, then the game goes on. A new row can pass through your finished row, but can’t start or end on it. Most rows wins.",
-  km: "តម្រៀបបាន ៥ ជាប់គ្នា បាន ១ ពិន្ទុ ហើយដាក់បានម្ដងទៀត។ ជួរថ្មីអាចកាត់តាមជួរដែលបានហើយ តែមិនអាចចាប់ផ្ដើម ឬបញ្ចប់លើវាទេ។ អ្នកណាបានជួរច្រើនជាង គឺឈ្នះ!",
+  lead: "Five in a row scores and gives you an extra move, then the game goes on. Your rows can share a piece, but can’t join end to end. Most rows wins.",
+  km: "តម្រៀបបាន ៥ ជាប់គ្នា បាន ១ ពិន្ទុ ហើយដាក់បានម្ដងទៀត។ ជួរអាចប្រើគ្រាប់រួមគ្នាបាន តែមិនអាចតភ្ជាប់ចុងនឹងចុងទេ។ អ្នកណាបានជួរច្រើនជាង គឺឈ្នះ!",
   piece: (side, face) => shape(side, face),
   empty: () => ({ moves: [], by: [], rows: [], score: [0, 0], again: false, ending: false }), // the score counts rows on this map
   started: s => s.moves.length > 0,
@@ -59,12 +60,8 @@ const GAME = {
   /* A game picked up after a refresh may hold complete rows that an older version's rules missed: count them, without extra moves. */
   restore(s) {
     if (over(s)) return s;
-    let rows = s.rows, used = new Set(rows.flatMap(r => r.squares.map(String)));
-    s.moves.forEach((m, n) => {
-      if (used.has(String(m))) return; // every row starts on an unused piece, so it is found from there
-      const made = newRows({ ...s, rows }, n); if (!made.length) return;
-      rows = [...rows, ...made]; used = new Set(rows.flatMap(r => r.squares.map(String)));
-    });
+    let rows = s.rows;
+    s.moves.forEach((_, n) => { rows = [...rows, ...newRows({ ...s, rows }, n)]; });
     return { ...s, rows, score: s.score.map((_, i) => rows.filter(r => r.side === i).length) };
   },
   validBoard(s) {
@@ -90,7 +87,7 @@ const GAME = {
       draw(s, { side, myGo, animate }) { now = s; field.sync(s, myGo, side, animate); },
       hint: (s, { myGo, other }) => s.again ? (myGo ? "Five in a row! Go again." : `${other} made five in a row and goes again.`)
         : !myGo ? `${other} is choosing a square.`
-        : s.moves.length < 2 ? "Place a piece anywhere. Drag to explore the map." : "Make rows of five. They can’t start or end on a finished row.",
+        : s.moves.length < 2 ? "Place a piece anywhere. Drag to explore the map." : "Make rows of five. They can’t join end to end.",
       lastPiece: s => field.pieceAt(s.moves[s.moves.length - 1]),
       winners: s => s.line.slice(-5).map(field.pieceAt)
     };
