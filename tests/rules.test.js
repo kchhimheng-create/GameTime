@@ -73,7 +73,17 @@ test("double: an extra move that makes another five gives another", () => {
   let s = step(setUp([...line(4, 0, 0, 1, 0), ...line(4, 0, 5, 1, 0)], []), 4, 0);
   s = step(s, 4, 5); assert.deepEqual(s.score, [2, 0]); assert.equal(s.turn, 0);
 });
-test("double: a finished row's end and middle pieces can't be used again", () => {
+test("double: a new row may pass through a finished row's end or middle piece", () => {
+  // The finished row is the diagonal (0,0)-(4,4). The new one is a column through its end (0,0), or its middle (2,2).
+  for (const [name, x, ys, last] of [["end", 0, [-3, -2, -1], 1], ["middle", 2, [0, 1, 4], 3], ["middle, played far from it", 2, [1, 3, 4], 5]]) {
+    const done = step(setUp([...line(4, 0, 0, 1, 1), ...ys.map(y => [x, y])], []), 4, 4); assert.equal(done.score[0], 1);
+    const s = step(done, x, last); assert.equal(s.score[0], 2, name); assert.equal(s.turn, 0, name); assert.equal(s.rows[1].squares.length, 5, name);
+  }
+  // Along the same line, a finished row can't be used at all: four more pieces beyond it aren't a new row, five are.
+  let s = step(step(setUp([...line(4, 0, 0, 1, 0), ...line(3, 6, 0, 1, 0)], []), 4, 0), 5, 0); assert.equal(s.score[0], 1);
+  s = step({ ...s, turn: 0 }, 9, 0); assert.equal(s.score[0], 2); assert.deepEqual(s.rows[1].squares[0], [5, 0]);
+});
+test("double: a new row can't start or end on a finished row's piece", () => {
   for (const [name, x] of [["end", 4], ["middle", 2]]) {
     const done = step(setUp([...line(4, 0, 0, 1, 0), ...line(3, x, 1, 0, 1)], []), 4, 0); assert.equal(done.score[0], 1);
     const s = step(done, x, 4); assert.equal(s.score[0], 1, name); assert.equal(s.turn, 1, name);
