@@ -155,6 +155,17 @@ test("double: refuses taken or far-off squares and forged boards", () => {
     assert.equal(double.ok({ ...s, ...bad }), false, JSON.stringify(bad));
 });
 
+test("double: ten in a straight line is always two separate rows, whatever the order", () => {
+  const play = (xs, [dx, dy] = [1, 0]) => xs.reduce((s, x) => step({ ...s, turn: 0 }, x * dx, x * dy), double.fresh());
+  const spans = s => s.rows.map(r => [r.squares[0], r.squares[4]].map(q => q[0] || q[1])).sort((a, b) => a[0] - b[0]);
+  for (const dir of [[1, 0], [0, 1], [1, 1]]) for (const xs of [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 6, 7, 8, 9, 5, 0], [1, 2, 3, 4, 6, 7, 8, 9, 5, 10], [3, 4, 5, 6, 7, 0, 1, 2, 8, 9], [9, 0, 8, 1, 7, 2, 6, 3, 5, 4]]) {
+    const nine = play(xs.slice(0, 9), dir), ten = step({ ...nine, turn: 0 }, xs[9] * dir[0], xs[9] * dir[1]), from = Math.min(...xs);
+    assert.ok(nine.score[0] <= 1, "nine is never two rows"); assert.equal(ten.score[0], 2, String(xs)); assert.equal(ten.turn, 0);
+    assert.deepEqual(spans(ten), [[from, from + 4], [from + 5, from + 9]]);
+  }
+  const fifteen = play([1, 2, 3, 4, 6, 7, 8, 9, 5, 0, 11, 12, 13, 14, 10]); assert.equal(fifteen.score[0], 3);
+});
+
 /* ---------- connect 4 ---------- */
 const four = load("connect4");
 const cols = str => [...str].map(c => ({ col: +c }));

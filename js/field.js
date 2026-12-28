@@ -62,10 +62,13 @@ function makeField(root, onPick) {
   /* A line through each finished row, in its owner's colour. */
   let lines = [];
   function drawRows(rows, animate) {
-    if (rows.length < lines.length) { lines.forEach(l => l.remove()); lines = []; }
-    for (const { side, squares } of rows.slice(lines.length)) {
+    const keyOf = r => r.side + ":" + r.squares.join(" "), want = new Set(rows.map(keyOf));
+    lines = lines.filter(l => want.has(l.dataset.row) || l.remove()); // a new round, or a long line divided again
+    const drawn = new Set(lines.map(l => l.dataset.row));
+    for (const row of rows) {
+      const { side, squares } = row; if (drawn.has(keyOf(row))) continue;
       const [a, b] = [squares[0], squares[squares.length - 1]], l = document.createElement("div");
-      l.className = "strike"; l.dataset.side = side;
+      l.className = "strike"; l.dataset.row = keyOf(row); l.dataset.side = side;
       l.style.width = `${Math.hypot(b[0] - a[0], b[1] - a[1]) * 100 + 60}px`;
       l.style.transform = `translate(${a[0] * 100 + 50}px,${a[1] * 100 + 50}px) rotate(${Math.atan2(b[1] - a[1], b[0] - a[0])}rad) translate(-30px,-50%)`;
       world.append(l); lines.push(l);

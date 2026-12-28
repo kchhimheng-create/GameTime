@@ -5,26 +5,34 @@
    or slip diagonally between two squares of the other player's. */
 const between = (a, b) => `${a[0] + b[0]},${a[1] + b[1]}`; // the point halfway between two squares, doubled to stay whole
 
-/* The rows that move n, normally the newest, finishes: at most one in each direction, of exactly five pieces. */
-function newRows({ moves, by, rows }, n = moves.length - 1) {
+/* All finished rows once move n, normally the newest, is counted: the same list when it finishes nothing.
+   In a straight line every five pieces make one row, so ten are two. */
+function rowsAfter({ moves, by, rows }, n = moves.length - 1) {
   const side = by[n], own = new Set(moves.filter((_, i) => by[i] === side).map(String));
   const crossed = new Set(); // where the other player's finished rows pass between squares
   for (const { side: whose, squares } of rows) if (whose !== side) squares.forEach((q, i) => { if (i) crossed.add(between(squares[i - 1], q)); });
-  return [[1,0],[0,1],[1,1],[1,-1]].map(([dx, dy]) => {
-    const along = new Set(rows.filter(({ squares: [a, b] }) => (b[0] - a[0]) * dy === (b[1] - a[1]) * dx).flatMap(r => r.squares.map(String))); // finished rows in this same direction
-    if (along.has(String(moves[n]))) return null;
+  let all = rows;
+  for (const [dx, dy] of [[1,0],[0,1],[1,1],[1,-1]]) {
     const reach = way => { // own pieces from the move outwards
       const out = [];
       for (let a = moves[n]; ;) {
         const b = [a[0] + dx * way, a[1] + dy * way];
-        if (!own.has(String(b)) || along.has(String(b)) || crossed.has(between(a, b))) break;
+        if (!own.has(String(b)) || crossed.has(between(a, b))) return out;
         out.push(a = b);
       }
-      return out;
     };
-    const back = reach(-1).reverse(), run = [...back, moves[n], ...reach(1)];
-    return run.length < 5 ? null : run.slice(Math.max(0, back.length - 4)).slice(0, 5); // the first five that include the move
-  }).filter(Boolean).map(squares => ({ side, squares }));
+    const back = reach(-1).reverse(), run = [...back, moves[n], ...reach(1)], keys = run.map(String);
+    const inRun = rows.filter(({ side: whose, squares: [a, b] }) => whose === side && (b[0] - a[0]) * dy === (b[1] - a[1]) * dx && keys.includes(String(a)));
+    const used = new Set(inRun.flatMap(r => r.squares.map(String)));
+    if (run.length < 5 * (inRun.length + 1)) continue;
+    let from = back.length, to = from; // the unused pieces around the move
+    while (from > 0 && !used.has(keys[from - 1])) from--;
+    while (to < run.length - 1 && !used.has(keys[to + 1])) to++;
+    if (!used.has(keys[back.length]) && to - from >= 4) { from = Math.max(from, back.length - 4); all = [...all, { side, squares: run.slice(from, from + 5) }]; }
+    else if (inRun.every(r => r.squares.length === 5)) // enough pieces, but split around a finished row: divide the line into fives again
+      all = [...all.filter(r => !inRun.includes(r)), ...Array.from({ length: inRun.length + 1 }, (_, i) => ({ side, squares: run.slice(i * 5, i * 5 + 5) }))];
+  }
+  return all;
 }
 
 const finish = s => {
@@ -48,9 +56,9 @@ const GAME = {
     }
     const to = [a.x, a.y];
     if (a.do !== "play" || s.turn !== side || !square(to) || s.moves.length >= MAX_MOVES || s.moves.some(m => String(m) === String(to))) return null;
-    const next = { ...s, moves: [...s.moves, to], by: [...s.by, side] }, made = newRows(next), again = made.length > 0;
-    next.rows = [...s.rows, ...made]; next.again = again; next.turn = again ? side : 1 - side;
-    next.score = s.score.map((v, i) => i === side ? v + made.length : v);
+    const next = { ...s, moves: [...s.moves, to], by: [...s.by, side] }, rows = rowsAfter(next), made = rows.length - s.rows.length, again = made > 0;
+    next.rows = rows; next.again = again; next.turn = again ? side : 1 - side;
+    next.score = s.score.map((v, i) => i === side ? v + made : v);
     if (s.ask !== side) { next.ask = null; next.ending = false; } // playing on says no to the other player's request
     return next.moves.length >= MAX_MOVES ? finish(next) : next;
   },
@@ -58,7 +66,7 @@ const GAME = {
   restore(s) {
     if (over(s)) return s;
     let rows = s.rows;
-    s.moves.forEach((_, n) => { rows = [...rows, ...newRows({ ...s, rows }, n)]; });
+    s.moves.forEach((_, n) => { rows = rowsAfter({ ...s, rows }, n); });
     return { ...s, rows, score: s.score.map((_, i) => rows.filter(r => r.side === i).length) };
   },
   validBoard(s) {
