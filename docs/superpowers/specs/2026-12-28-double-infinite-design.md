@@ -12,6 +12,8 @@
 - One move that finishes two rows scores 2 and gives one extra move. *(my call)*
 - Six or more in a row is one row, all of it locked. Adding a piece to the end of a locked row does nothing. *(my call)*
 
+- After a refresh, complete rows already on the map that an older version missed are counted, without extra moves.
+
 ## Ending
 - The game runs until the players stop it. Most rows wins; equal rows is a draw.
 - Online: "End game" asks the other player, who picks "End game" or "Keep playing". Playing a move also turns the request down. *(my call)*

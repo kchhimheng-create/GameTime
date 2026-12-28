@@ -18,6 +18,7 @@
      viewFor(s, seat)       what one player may see; the host sends only this
      without(s, seats)      a new deal without the players who left
      starter(s)             who starts the next round
+     restore(s)             brings a saved game up to date after a refresh
      auto(s)                { action, ms } the host plays by itself after a pause, or null */
 const int = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
 const newRound = (names, score = names.map(() => 0), round = 1, before = null) => ({ kind: GAME.id, names, score, round, turn: (round - 1) % 2, winner: null, line: null, draw: false, ask: null, ...GAME.empty(names, before) });

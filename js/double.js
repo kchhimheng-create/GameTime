@@ -5,14 +5,14 @@
    or slip diagonally between two of its squares. */
 const between = (a, b) => `${a[0] + b[0]},${a[1] + b[1]}`; // the point halfway between two squares, doubled to stay whole
 
-/* The rows the newest move finishes. */
-function newRows({ moves, by, rows }) {
-  const n = moves.length - 1, side = by[n], own = new Set(moves.filter((_, i) => by[i] === side).map(String));
+/* The rows that move n, normally the newest, finishes. */
+function newRows({ moves, by, rows }, n = moves.length - 1) {
+  const side = by[n], own = new Set(moves.filter((_, i) => by[i] === side).map(String));
   const locked = new Set(), crossed = new Set();
   for (const { squares } of rows) squares.forEach((q, i) => { locked.add(String(q)); if (i) crossed.add(between(squares[i - 1], q)); });
   return [[1,0],[0,1],[1,1],[1,-1]].map(([dx, dy]) => {
     const along = new Set(rows.filter(({ squares: [a, b] }) => (b[0] - a[0]) * dy === (b[1] - a[1]) * dx).flatMap(r => r.squares.map(String))); // finished rows in this same direction
-    const reach = way => { // own pieces from the newest move outwards
+    const reach = way => { // own pieces from the move outwards
       const out = [];
       for (let a = moves[n]; ;) {
         const b = [a[0] + dx * way, a[1] + dy * way];
@@ -52,6 +52,17 @@ const GAME = {
     next.score = s.score.map((v, i) => i === side ? v + made.length : v);
     if (s.ask !== side) { next.ask = null; next.ending = false; } // playing on says no to the other player's request
     return next.moves.length >= MAX_MOVES ? finish(next) : next;
+  },
+  /* A game picked up after a refresh may hold complete rows that an older version's rules missed: count them, without extra moves. */
+  restore(s) {
+    if (over(s)) return s;
+    let rows = s.rows, used = new Set(rows.flatMap(r => r.squares.map(String)));
+    s.moves.forEach((m, n) => {
+      if (used.has(String(m))) return; // every row starts on an unused piece, so it is found from there
+      const made = newRows({ ...s, rows }, n); if (!made.length) return;
+      rows = [...rows, ...made]; used = new Set(rows.flatMap(r => r.squares.map(String)));
+    });
+    return { ...s, rows, score: s.score.map((_, i) => rows.filter(r => r.side === i).length) };
   },
   validBoard(s) {
     if (!Array.isArray(s.moves) || s.moves.length > MAX_MOVES || !s.moves.every(square) || typeof s.again !== "boolean" || typeof s.ending !== "boolean") return false;

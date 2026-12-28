@@ -83,6 +83,16 @@ test("double: a new row may pass through a finished row's end or middle piece", 
   let s = step(step(setUp([...line(4, 0, 0, 1, 0), ...line(3, 6, 0, 1, 0)], []), 4, 0), 5, 0); assert.equal(s.score[0], 1);
   s = step({ ...s, turn: 0 }, 9, 0); assert.equal(s.score[0], 2); assert.deepEqual(s.rows[1].squares[0], [5, 0]);
 });
+test("double: refreshing counts complete rows an older version missed, once, for both players", () => {
+  const done = step(setUp(line(4, 0, 0, 1, 1), []), 4, 4), add = (s, side, sq) => ({ ...s, moves: [...s.moves, ...sq], by: [...s.by, ...sq.map(() => side)] });
+  // Six pink down a column through the finished row's end, as in the player's picture; a blue five elsewhere; a pink five that ends on the finished row.
+  let s = add(add(add(done, 0, [[0, -4], [0, -3], [0, -2], [0, -1], [0, 1]]), 1, line(5, 20, 0, 1, 0)), 0, line(4, 3, 4, 0, 1).map(([x, y]) => [x, y]));
+  s = { ...s, turn: 1, again: false };
+  const r = double.plain(double.GAME.restore(s)); assert.ok(double.ok(r));
+  assert.deepEqual(r.score, [2, 1]); assert.equal(r.turn, 1, "whose turn it is doesn't change"); assert.equal(r.rows.length, 3); assert.equal(r.rows[1].squares.length, 6);
+  assert.deepEqual(double.plain(double.GAME.restore(r)), r);
+  const over = double.act(double.act(s, 0, { do: "end" }), 1, { do: "end" }); assert.deepEqual(double.plain(double.GAME.restore(over)), over, "a finished game keeps its result");
+});
 test("double: a new row can't start or end on a finished row's piece", () => {
   for (const [name, x] of [["end", 4], ["middle", 2]]) {
     const done = step(setUp([...line(4, 0, 0, 1, 0), ...line(3, x, 1, 0, 1)], []), 4, 0); assert.equal(done.score[0], 1);

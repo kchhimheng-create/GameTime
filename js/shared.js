@@ -462,7 +462,7 @@ $("nick").oninput = () => store.set("localStorage", "ttm-name", myName()); // ke
 setInvite();
 const saved = store.get("sessionStorage", "ttm-room");
 if (saved && saved.code && saved.kind === GAME.id && (!invited || invited === saved.code)) { // refreshed mid-game, or sent here from another game's page
-  if (validState(saved.state)) state = saved.state;
+  if (validState(saved.state)) state = GAME.restore ? GAME.restore(saved.state) : saved.state;
   if (Array.isArray(saved.guests)) net.guests = state ? saved.guests.map(g => ({ ...g, up: false, conn: null })) : [];
   if (int(saved.seat, 1, MAX - 1)) net.seat = saved.seat;
   saved.mode === "host" ? host(saved.code, true) : join(saved.code, !saved.moved);
