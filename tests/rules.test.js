@@ -89,7 +89,7 @@ test("double: refreshing counts complete rows an older version missed, once, for
   let s = add(add(add(done, 0, [[0, -4], [0, -3], [0, -2], [0, -1], [0, 1]]), 1, line(5, 20, 0, 1, 0)), 0, line(4, 3, 4, 0, 1).map(([x, y]) => [x, y]));
   s = { ...s, turn: 1, again: false };
   const r = double.plain(double.GAME.restore(s)); assert.ok(double.ok(r));
-  assert.deepEqual(r.score, [2, 1]); assert.equal(r.turn, 1, "whose turn it is doesn't change"); assert.equal(r.rows.length, 3); assert.equal(r.rows[1].squares.length, 6);
+  assert.deepEqual(r.score, [2, 1]); assert.equal(r.turn, 1, "whose turn it is doesn't change"); assert.equal(r.rows.length, 3); assert.deepEqual(r.rows[1].squares, line(5, 0, -3, 0, 1));
   assert.deepEqual(double.plain(double.GAME.restore(r)), r);
   const over = double.act(double.act(s, 0, { do: "end" }), 1, { do: "end" }); assert.deepEqual(double.plain(double.GAME.restore(over)), over, "a finished game keeps its result");
 });
@@ -113,11 +113,22 @@ test("double: diagonals can't slip across a finished row, either player's", () =
   // A diagonal that passes the row's end is not crossing it.
   assert.equal(step({ ...step(setUp(line(4, 0, 0, 1, 1), line(4, 3, 7, 1, -1)), 4, 4), turn: 1 }, 7, 3).score[1], 1);
 });
-test("double: two rows at once score 2 with one extra move; a long row is one", () => {
+test("double: two rows at once score 2 with one extra move", () => {
   let s = step(setUp([...line(4, 0, 0, 1, 0), ...line(4, 4, 1, 0, 1)], []), 4, 0);
   assert.deepEqual(s.score, [2, 0]); assert.equal(s.turn, 0); assert.equal(step(s, 50, 50).turn, 1);
-  s = step(setUp([...line(4, 0, 0, 1, 0), ...line(3, 5, 0, 1, 0)], []), 4, 0);
-  assert.deepEqual(s.score, [1, 0]); assert.equal(s.rows[0].squares.length, 8);
+});
+test("double: a row takes exactly five pieces and leaves the rest free", () => {
+  // Four, a gap and three: filling the gap makes one row of five; the three left over can still be used in another direction.
+  let s = step(setUp([...line(4, 0, 0, 1, 0), ...line(3, 5, 0, 1, 0), ...line(3, 7, 1, 0, 1)], []), 4, 0);
+  assert.deepEqual(s.score, [1, 0]); assert.deepEqual(s.rows[0].squares, line(5, 0, 0, 1, 0));
+  assert.equal(step(s, 7, 4).score[0], 2, "a left-over piece starts a new row");
+  // The player's picture: a column of five whose top piece ends a finished row. Adding a sixth on top scores, and the bottom piece stays free.
+  s = step(setUp(line(4, 0, 0, 1, 0), []), 4, 0); s = { ...s, moves: [...s.moves, ...line(4, 4, 1, 0, 1)], by: [...s.by, 0, 0, 0, 0] };
+  s = step(s, 4, -1); assert.equal(s.score[0], 2); assert.deepEqual(s.rows[1].squares, line(5, 4, -1, 0, 1));
+  // The five always include the newest piece.
+  s = step(setUp([...line(3, 0, 0, 1, 0), ...line(4, 4, 0, 1, 0)], []), 3, 0); assert.ok(s.rows[0].squares.some(q => String(q) === "3,0")); assert.equal(s.rows[0].squares.length, 5);
+  // Longer rows from games started before this rule are still accepted.
+  const six = line(6, 0, 0, 1, 0); assert.ok(double.ok(setUp(six, [], 1, { rows: [{ side: 0, squares: six }], score: [1, 0] })));
 });
 test("double: ending needs both players, and the most rows wins", () => {
   let s = step(setUp(line(4, 0, 0, 1, 0), []), 4, 0);

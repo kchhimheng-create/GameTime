@@ -5,7 +5,7 @@
    or slip diagonally between two of its squares. */
 const between = (a, b) => `${a[0] + b[0]},${a[1] + b[1]}`; // the point halfway between two squares, doubled to stay whole
 
-/* The rows that move n, normally the newest, finishes. */
+/* The rows that move n, normally the newest, finishes: at most one in each direction, of exactly five pieces. */
 function newRows({ moves, by, rows }, n = moves.length - 1) {
   const side = by[n], own = new Set(moves.filter((_, i) => by[i] === side).map(String));
   const locked = new Set(), crossed = new Set();
@@ -19,11 +19,14 @@ function newRows({ moves, by, rows }, n = moves.length - 1) {
         if (!own.has(String(b)) || along.has(String(b)) || crossed.has(between(a, b))) break;
         out.push(a = b);
       }
-      while (out.length && locked.has(String(out[out.length - 1]))) out.pop(); // a row can't start or end on a finished one
       return out;
     };
-    return [...reach(-1).reverse(), moves[n], ...reach(1)];
-  }).filter(squares => squares.length >= 5).map(squares => ({ side, squares }));
+    const back = reach(-1).reverse(), run = [...back, moves[n], ...reach(1)];
+    for (let i = Math.max(0, back.length - 4); i <= back.length; i++) { // the first five that include the move and don't start or end on a finished row
+      const five = run.slice(i, i + 5);
+      if (five.length === 5 && !locked.has(String(five[0])) && !locked.has(String(five[4]))) return five;
+    }
+  }).filter(Boolean).map(squares => ({ side, squares }));
 }
 
 const finish = s => {

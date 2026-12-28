@@ -10,7 +10,7 @@
 - Every other piece stays in play. Squares themselves are never blocked: you may place anywhere empty.
 - An extra move that makes another row gives another extra move. *(my call)*
 - One move that finishes two rows scores 2 and gives one extra move. *(my call)*
-- Six or more in a row is one row, all of it locked. Adding a piece to the end of a locked row does nothing. *(my call)*
+- **Decided by the user after playing:** a row is exactly five pieces, including the one just placed; extra pieces in the line stay free. If several fives fit, the game takes the leftmost, or the top one in a column. *(which five: my call)* Adding a piece to the end of a finished row does nothing.
 
 - After a refresh, complete rows already on the map that an older version missed are counted, without extra moves.
 
