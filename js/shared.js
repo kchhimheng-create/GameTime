@@ -64,6 +64,7 @@ document.querySelector("main").innerHTML = `
       <button class="btn main" id="accept" hidden>Restart round</button>
       <button class="btn" id="decline" hidden>Keep playing</button>
       <button class="btn" id="without" hidden></button>
+      <button class="btn" id="end" hidden>End game</button>
       <button class="btn quiet" id="restart">Restart round</button>
       <button class="btn quiet" id="leave">Leave</button>
     </div>
@@ -174,11 +175,13 @@ function render() {
   const gone = away(), names = gone.map(nameOf).join(" and "), other = nameOf(1 - side);
   const asked = online() && s.ask === 1 - side, asking = online() && s.ask === side;
   const note = !live ? (mode === "guest" && !net.up ? "Connection lost. Reconnecting…" : `${names} disconnected. Waiting for them to come back.`)
-    : asked ? `${other} wants to restart this round.` : asking ? `Asked ${other} to restart.` : "";
+    : asked ? `${other} wants to ${s.ending ? "end the game" : "restart this round"}.` : asking ? `Asked ${other} to ${s.ending ? "end the game" : "restart"}.` : "";
   $("note").textContent = note; $("note").hidden = !note;
   $("next").hidden = !ended || !live;
   $("accept").hidden = $("decline").hidden = !(asked && live);
+  $("accept").textContent = s.ending ? "End game" : "Restart round";
   $("restart").hidden = ended || !live || asked || asking || !GAME.started(s);
+  $("end").hidden = !GAME.canEnd || $("restart").hidden;
   $("without").hidden = !(mode === "host" && GAME.without && gone.length && s.names.length - gone.length >= 2);
   $("without").textContent = `Deal again without ${names}`;
 
@@ -204,7 +207,11 @@ function doAct(a) {
 
 $("next").onclick = () => doAct({ do: "next" });
 $("restart").onclick = () => { if (mode === "local") { state = freshLike(state, state.round); render(); } else doAct({ do: "restart" }); };
-$("accept").onclick = () => doAct({ do: "restart" });
+$("end").onclick = () => {
+  if (mode !== "local") return doAct({ do: "end" });
+  state = act(act(state, 0, { do: "end" }), 1, { do: "end" }); render(); // sitting together, so no need to ask
+};
+$("accept").onclick = () => doAct({ do: state.ending ? "end" : "restart" });
 $("decline").onclick = () => doAct({ do: "decline" });
 $("without").onclick = () => {
   const gone = away(); if (!state || !gone.length) return;

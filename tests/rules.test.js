@@ -6,7 +6,7 @@ const fs = require("node:fs"), path = require("node:path"), vm = require("node:v
 const load = game => {
   const read = f => fs.readFileSync(path.join(__dirname, "../js", f), "utf8");
   // Pass results through JSON, as they would be when sent to the other player.
-  const out = vm.runInNewContext(`${read("turns.js")}\n${read(game + ".js")}\n({ newRound, act, validState, over, GAME })`, { crypto });
+  const out = vm.runInNewContext(`${read("turns.js")}\n${read("field.js")}\n${read(game + ".js")}\n({ newRound, act, validState, over, GAME })`, { crypto });
   const plain = v => v === null ? null : JSON.parse(JSON.stringify(v));
   return { fresh: round => plain(out.newRound(["A", "B"], [0, 0], round || 1)), act: (...a) => plain(out.act(...a)), ok: s => !!out.validState(s), over: out.over, GAME: out.GAME, plain, newRound: (...a) => plain(out.newRound(...a)) };
 };
@@ -54,6 +54,72 @@ test("infinite: refuses a taken or far-off square and bad boards", () => {
   assert.equal(infinite.act(s, 1, { do: "play", x: 1e9, y: 0 }), null);
   assert.equal(infinite.ok({ ...s, moves: [[0, 0], [0, 0]] }), false);
   assert.equal(infinite.ok({ ...s, moves: "x" }), false);
+});
+
+/* ---------- double infinite ---------- */
+const double = load("double");
+/* A board with the given pieces already down and nobody's five finished yet; side is to move. */
+const setUp = (pink, blue, side = 0, extra = {}) => ({ ...double.fresh(), moves: [...pink, ...blue], by: [...pink.map(() => 0), ...blue.map(() => 1)], turn: side, ...extra });
+const step = (s, x, y) => { const n = double.act(s, s.turn, { do: "play", x, y }); assert.ok(n, "move refused"); assert.ok(double.ok(n), "invalid state"); return n; };
+const line = (n, x, y, dx, dy) => Array.from({ length: n }, (_, i) => [x + i * dx, y + i * dy]);
+
+test("double: a five scores, gives an extra move and the game goes on", () => {
+  let s = playAll(double, xy([[0, 0], [0, 9], [1, 0], [1, 9], [2, 0], [2, 9], [3, 0], [9, 9], [4, 0]]));
+  assert.deepEqual(s.score, [1, 0]); assert.equal(s.winner, null); assert.equal(s.turn, 0); assert.equal(s.again, true); assert.equal(s.rows.length, 1);
+  s = step(s, 20, 20); assert.equal(s.turn, 1); assert.equal(s.again, false);
+  assert.equal(double.act(s, 0, { do: "play", x: 30, y: 30 }), null, "not pink's turn");
+});
+test("double: an extra move that makes another five gives another", () => {
+  let s = step(setUp([...line(4, 0, 0, 1, 0), ...line(4, 0, 5, 1, 0)], []), 4, 0);
+  s = step(s, 4, 5); assert.deepEqual(s.score, [2, 0]); assert.equal(s.turn, 0);
+});
+test("double: a finished row's end and middle pieces can't be used again", () => {
+  for (const [name, x] of [["end", 4], ["middle", 2]]) {
+    const done = step(setUp([...line(4, 0, 0, 1, 0), ...line(3, x, 1, 0, 1)], []), 4, 0); assert.equal(done.score[0], 1);
+    const s = step(done, x, 4); assert.equal(s.score[0], 1, name); assert.equal(s.turn, 1, name);
+    assert.equal(step({ ...s, turn: 0 }, x, 5).score[0], 2, "five free pieces beside a locked one still count");
+  }
+  const s = step(step(setUp(line(4, 0, 0, 1, 0), []), 4, 0), 5, 0); assert.equal(s.score[0], 1, "a sixth piece adds nothing");
+});
+test("double: diagonals can't slip across a finished row, either player's", () => {
+  // Pink (0,0)-(4,4); the other diagonal (0,5)-(5,0) passes between its squares.
+  for (const side of [0, 1]) {
+    const other = [[0, 5], [1, 4], [2, 3], [3, 2]], start = side ? setUp(line(4, 0, 0, 1, 1), other) : setUp([...line(4, 0, 0, 1, 1), ...other], []);
+    const done = step(start, 4, 4), s = step({ ...done, turn: side }, 4, 1);
+    assert.equal(s.score[side], side ? 0 : 1); assert.equal(s.turn, 1 - side);
+  }
+  // Unfinished diagonals don't block each other.
+  assert.equal(step(setUp(line(4, 0, 0, 1, 1), [[0, 5], [1, 4], [2, 3], [3, 2]], 1), 4, 1).score[1], 1);
+  // A diagonal that passes the row's end is not crossing it.
+  assert.equal(step({ ...step(setUp(line(4, 0, 0, 1, 1), line(4, 3, 7, 1, -1)), 4, 4), turn: 1 }, 7, 3).score[1], 1);
+});
+test("double: two rows at once score 2 with one extra move; a long row is one", () => {
+  let s = step(setUp([...line(4, 0, 0, 1, 0), ...line(4, 4, 1, 0, 1)], []), 4, 0);
+  assert.deepEqual(s.score, [2, 0]); assert.equal(s.turn, 0); assert.equal(step(s, 50, 50).turn, 1);
+  s = step(setUp([...line(4, 0, 0, 1, 0), ...line(3, 5, 0, 1, 0)], []), 4, 0);
+  assert.deepEqual(s.score, [1, 0]); assert.equal(s.rows[0].squares.length, 8);
+});
+test("double: ending needs both players, and the most rows wins", () => {
+  let s = step(setUp(line(4, 0, 0, 1, 0), []), 4, 0);
+  let asked = double.act(s, 0, { do: "end" }); assert.equal(asked.ask, 0); assert.equal(asked.ending, true); assert.equal(asked.winner, null); assert.ok(double.ok(asked));
+  assert.equal(double.act(asked, 0, { do: "end" }).winner, null, "asking twice doesn't end it");
+  assert.equal(double.act(asked, 1, { do: "decline" }).ask, null);
+  const played = step(asked, 9, 9); assert.equal(played.ask, 0, "the asker may play on"); assert.equal(step(played, 10, 9).ask, null, "the other player's move says no");
+  const end = double.act(asked, 1, { do: "end" }); assert.equal(end.winner, 0); assert.ok(double.ok(end));
+  assert.equal(double.act(end, 0, { do: "play", x: 7, y: 7 }), null);
+  const next = double.act(end, 1, { do: "next" }); assert.deepEqual(next.score, [0, 0]); assert.deepEqual(next.moves, []); assert.equal(next.turn, 1); assert.ok(double.ok(next));
+  s = step(double.fresh(), 0, 0); s = double.act(double.act(s, 1, { do: "end" }), 0, { do: "end" }); assert.equal(s.draw, true); assert.equal(s.winner, null); assert.ok(double.ok(s));
+});
+test("double: agreeing to restart is not agreeing to end", () => {
+  const s = step(double.fresh(), 0, 0);
+  const r = double.act(double.act(s, 0, { do: "restart" }), 1, { do: "end" }); assert.equal(r.draw, false); assert.equal(r.ask, 1); assert.equal(r.ending, true);
+  assert.deepEqual(double.act(double.act(s, 0, { do: "restart" }), 1, { do: "restart" }).moves, []);
+});
+test("double: refuses taken or far-off squares and forged boards", () => {
+  const s = step(setUp(line(4, 0, 0, 1, 0), []), 4, 0);
+  for (const a of [{ x: 0, y: 0 }, { x: 1e9, y: 0 }, { x: .5, y: 0 }, {}]) assert.equal(double.act(s, 0, { do: "play", ...a }), null);
+  for (const bad of [{ score: [2, 0] }, { by: [0] }, { by: [0, 0, 0, 0, 7] }, { rows: [{ side: 1, squares: s.rows[0].squares }], score: [0, 1] }, { rows: [{ side: 0, squares: [[0, 0]] }] }, { rows: "x" }, { rows: [null] }, { moves: null }, { ending: 1 }])
+    assert.equal(double.ok({ ...s, ...bad }), false, JSON.stringify(bad));
 });
 
 /* ---------- connect 4 ---------- */

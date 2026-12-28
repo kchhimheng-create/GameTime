@@ -12,6 +12,7 @@
      mountDemo(el)          builds the home screen's demo; returns { run(on) }
    and, for games that need them:
      max                    most players (2 when left out); more than 2 adds a waiting room with a Start button
+     canEnd                 true adds an "End game" button; act must then handle { do: "end" } and keep s.ending
      onlineOnly             true hides "Play on this screen"
      act(s, side, action)   replaces play when turns don't simply alternate
      viewFor(s, seat)       what one player may see; the host sends only this
