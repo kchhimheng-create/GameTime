@@ -13,3 +13,5 @@ To put the site online, upload the five pages together with the `css` and `js` f
 To add a game, add a line to `js/games.js`, a page, a stylesheet in `css` and a script in `js`. The top of `js/turns.js` lists what the script must provide.
 
 Run the rule tests with `node --test`.
+
+After changing anything in `css` or `js`, run `node tools/version.js` before publishing. It updates the `?v=` on the links in the pages, so a refresh loads the new files straight away. In a room, players on different versions are asked to refresh.

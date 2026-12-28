@@ -1,15 +1,15 @@
 "use strict";
 /* ================= Double Infinite: the endless map, and the game goes on after five in a row =================
    by[i] is the player who played moves[i]. rows lists the finished rows, each { side, squares }, squares in order.
-   A later row may share a piece with a finished row, unless that piece is at the end of both. It can't run along the same line,
-   or slip diagonally between two of its squares. */
+   A later row may share pieces with the player's finished rows and cross them, but can't reuse one along its own line,
+   or slip diagonally between two squares of the other player's. */
 const between = (a, b) => `${a[0] + b[0]},${a[1] + b[1]}`; // the point halfway between two squares, doubled to stay whole
 
 /* The rows that move n, normally the newest, finishes: at most one in each direction, of exactly five pieces. */
 function newRows({ moves, by, rows }, n = moves.length - 1) {
   const side = by[n], own = new Set(moves.filter((_, i) => by[i] === side).map(String));
-  const ends = new Set(rows.flatMap(({ squares }) => [String(squares[0]), String(squares[squares.length - 1])])), crossed = new Set();
-  for (const { squares } of rows) squares.forEach((q, i) => { if (i) crossed.add(between(squares[i - 1], q)); });
+  const crossed = new Set(); // where the other player's finished rows pass between squares
+  for (const { side: whose, squares } of rows) if (whose !== side) squares.forEach((q, i) => { if (i) crossed.add(between(squares[i - 1], q)); });
   return [[1,0],[0,1],[1,1],[1,-1]].map(([dx, dy]) => {
     const along = new Set(rows.filter(({ squares: [a, b] }) => (b[0] - a[0]) * dy === (b[1] - a[1]) * dx).flatMap(r => r.squares.map(String))); // finished rows in this same direction
     if (along.has(String(moves[n]))) return null;
@@ -23,10 +23,7 @@ function newRows({ moves, by, rows }, n = moves.length - 1) {
       return out;
     };
     const back = reach(-1).reverse(), run = [...back, moves[n], ...reach(1)];
-    for (let i = Math.max(0, back.length - 4); i <= back.length; i++) { // the first five that include the move and don't join a finished row end to end
-      const five = run.slice(i, i + 5);
-      if (five.length === 5 && !ends.has(String(five[0])) && !ends.has(String(five[4]))) return five;
-    }
+    return run.length < 5 ? null : run.slice(Math.max(0, back.length - 4)).slice(0, 5); // the first five that include the move
   }).filter(Boolean).map(squares => ({ side, squares }));
 }
 
@@ -37,8 +34,8 @@ const finish = s => {
 
 const GAME = {
   id: "double", title: "Double Infinite", canEnd: true,
-  lead: "Five in a row scores and gives you an extra move, then the game goes on. Your rows can share a piece, but can’t join end to end. Most rows wins.",
-  km: "តម្រៀបបាន ៥ ជាប់គ្នា បាន ១ ពិន្ទុ ហើយដាក់បានម្ដងទៀត។ ជួរអាចប្រើគ្រាប់រួមគ្នាបាន តែមិនអាចតភ្ជាប់ចុងនឹងចុងទេ។ អ្នកណាបានជួរច្រើនជាង គឺឈ្នះ!",
+  lead: "Five in a row scores and gives you an extra move, then the game goes on. Your rows can cross and share pieces, but can’t cross the other player’s. Most rows wins.",
+  km: "តម្រៀបបាន ៥ ជាប់គ្នា បាន ១ ពិន្ទុ ហើយដាក់បានម្ដងទៀត។ ជួររបស់អ្នកអាចកាត់គ្នា និងប្រើគ្រាប់រួមគ្នាបាន តែមិនអាចកាត់ជួរអ្នកម្ខាងទៀតទេ។ អ្នកណាបានជួរច្រើនជាង គឺឈ្នះ!",
   piece: (side, face) => shape(side, face),
   empty: () => ({ moves: [], by: [], rows: [], score: [0, 0], again: false, ending: false }), // the score counts rows on this map
   started: s => s.moves.length > 0,
@@ -87,7 +84,7 @@ const GAME = {
       draw(s, { side, myGo, animate }) { now = s; field.sync(s, myGo, side, animate); },
       hint: (s, { myGo, other }) => s.again ? (myGo ? "Five in a row! Go again." : `${other} made five in a row and goes again.`)
         : !myGo ? `${other} is choosing a square.`
-        : s.moves.length < 2 ? "Place a piece anywhere. Drag to explore the map." : "Make rows of five. They can’t join end to end.",
+        : s.moves.length < 2 ? "Place a piece anywhere. Drag to explore the map." : "Make rows of five. Don’t cross the other player’s rows.",
       lastPiece: s => field.pieceAt(s.moves[s.moves.length - 1]),
       winners: s => s.line.slice(-5).map(field.pieceAt)
     };

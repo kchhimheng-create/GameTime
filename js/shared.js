@@ -10,6 +10,9 @@ const PEER_OPTIONS = { config: { iceServers: [
   { urls: ["turn:free.expressturn.com:3478", "turn:free.expressturn.com:3478?transport=tcp"], ...RELAY }
 ] } };
 
+const VERSION = new URL(document.currentScript.src).searchParams.get("v") || ""; // see tools/version.js
+const OLD = "One of you has an older version of this game. Refresh the page on both devices.";
+
 const $ = id => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const EASE_OUT = "cubic-bezier(.23,1,.32,1)", EASE_IN_OUT = "cubic-bezier(.77,0,.175,1)";
@@ -175,7 +178,7 @@ function render() {
   const gone = away(), names = gone.map(nameOf).join(" and "), other = nameOf(1 - side);
   const asked = online() && s.ask === 1 - side, asking = online() && s.ask === side;
   const note = !live ? (mode === "guest" && !net.up ? "Connection lost. Reconnecting…" : `${names} disconnected. Waiting for them to come back.`)
-    : asked ? `${other} wants to ${s.ending ? "end the game" : "restart this round"}.` : asking ? `Asked ${other} to ${s.ending ? "end the game" : "restart"}.` : "";
+    : asked ? `${other} wants to ${s.ending ? "end the game" : "restart this round"}.` : asking ? `Asked ${other} to ${s.ending ? "end the game" : "restart"}.` : online() && (net.mixed || net.guests.some(g => g.mixed)) ? OLD : "";
   $("note").textContent = note; $("note").hidden = !note;
   $("next").hidden = !ended || !live;
   $("accept").hidden = $("decline").hidden = !(asked && live);
@@ -224,7 +227,7 @@ $("leave").onclick = $("cancel").onclick = () => goHome();
    The host's browser keeps the official game. The guest sends actions; the host checks them and sends back the result. */
 /* guests: the host's list of { id, person, name, conn, up, seen }, in seat order from seat 1.
    The rest is the guest's side: its one connection, its seat and who else is away. */
-const net = { peer: null, code: "", gen: 0, guests: [], conn: null, up: false, everUp: false, seen: 0, since: 0, seat: 1, away: [] };
+const net = { peer: null, code: "", gen: 0, guests: [], conn: null, up: false, everUp: false, seen: 0, since: 0, seat: 1, away: [], mixed: false };
 const ROOM = "tic-tac-move-3x3-";
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ";
 const cleanCode = c => String(c || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 5);
@@ -237,14 +240,14 @@ const save = () => store.set("sessionStorage", "ttm-room", mode === "host" || mo
 /* Each guest gets the game as they may see it, or the waiting room if it hasn't started. */
 const share = () => {
   net.guests.forEach((g, i) => tell(g.conn, state
-    ? { t: "state", s: GAME.viewFor ? GAME.viewFor(state, i + 1) : state, seat: i + 1, away: away() }
+    ? { t: "state", s: GAME.viewFor ? GAME.viewFor(state, i + 1) : state, seat: i + 1, away: away(), v: VERSION }
     : { t: "wait", kind: GAME.id, names: waiting(), seat: i + 1 }));
   save();
 };
 const waiting = () => [myName(), ...net.guests.map(g => g.name)];
 
 function hangUp() {
-  net.gen++; net.up = false; net.everUp = false; net.away = []; clearTimeout(autoTimer);
+  net.gen++; net.up = false; net.everUp = false; net.mixed = false; net.away = []; clearTimeout(autoTimer);
   if (net.peer) net.peer.destroy();
   net.peer = net.conn = null;
   net.guests = state ? net.guests.map(g => ({ ...g, up: false, conn: null })) : []; // in the waiting room, everyone says hello again
@@ -271,7 +274,7 @@ function host(code, resuming) {
   p.on("connection", c => {
     c.on("data", m => {
       if (!live() || !m) return;
-      if (m.t === "hello") return welcome(c, String(m.id).slice(0, 40), String(m.person || m.id).slice(0, 40), cleanName(m.name));
+      if (m.t === "hello") return welcome(c, String(m.id).slice(0, 40), String(m.person || m.id).slice(0, 40), cleanName(m.name), m.v !== VERSION);
       const seat = net.guests.findIndex(g => g.conn === c), g = net.guests[seat];
       if (!g) return;
       g.seen = Date.now();
@@ -289,14 +292,14 @@ function host(code, resuming) {
 }
 
 /* Someone's browser says hello: a player coming back, or a new one. */
-function welcome(c, id, person, name) {
+function welcome(c, id, person, name, mixed) {
   const { guests } = net;
   // The same tab, or the same browser in a new tab when the old one has gone.
   let g = guests.find(g => g.id === id) || guests.find(g => !g.up && g.person === person);
   if (!g && !state && guests.length < MAX - 1) guests.push(g = {});
   if (!g && MAX === 2 && guests[0] && !guests[0].up) { g = guests[0]; state = null; } // a new opponent takes the empty place
   if (!g) { tell(c, { t: "full", started: !!state && MAX > 2 }); setTimeout(() => c.close(), 500); return; }
-  const old = g.conn; Object.assign(g, { id, person, name, conn: c, up: true, seen: Date.now() });
+  const old = g.conn; Object.assign(g, { id, person, name, mixed, conn: c, up: true, seen: Date.now() });
   if (old && old !== c) old.close();
   if (state) state = { ...state, names: waiting() };
   else if (MAX === 2) state = newRound(waiting());
@@ -320,7 +323,7 @@ function join(code, resuming) {
     if (net.conn) { const old = net.conn; net.conn = null; old.close(); }
     const c = net.conn = p.connect(ROOM + code, { reliable: true });
     net.since = Date.now();
-    c.on("open", () => { if (live() && c === net.conn) c.send({ t: "hello", name: myName(), id: myId("sessionStorage"), person: myId("localStorage") }); });
+    c.on("open", () => { if (live() && c === net.conn) c.send({ t: "hello", name: myName(), id: myId("sessionStorage"), person: myId("localStorage"), v: VERSION }); });
     c.on("data", m => {
       if (!live() || c !== net.conn || !m) return;
       net.seen = Date.now();
@@ -329,7 +332,7 @@ function join(code, resuming) {
       if (m.t === "state" && m.s && m.s.kind !== GAME.id) return changeGame(m.s.kind, code);
       if (m.t === "wait" && m.kind !== GAME.id) return changeGame(m.kind, code);
       if (m.t === "state" && validState(m.s)) {
-        net.up = net.everUp = true; state = m.s;
+        net.up = net.everUp = true; net.mixed = m.v !== VERSION; state = m.s;
         net.seat = int(m.seat, 1, state.names.length - 1) ? m.seat : 1;
         net.away = Array.isArray(m.away) ? m.away.filter(i => int(i, 0, state.names.length - 1)) : [];
         save(); render();

@@ -85,34 +85,33 @@ test("double: a new row may pass through a finished row's end or middle piece", 
 });
 test("double: refreshing counts complete rows an older version missed, once, for both players", () => {
   const done = step(setUp(line(4, 0, 0, 1, 1), []), 4, 4), add = (s, side, sq) => ({ ...s, moves: [...s.moves, ...sq], by: [...s.by, ...sq.map(() => side)] });
-  // Six pink down a column through the finished row's end, as in the player's picture; a blue five elsewhere; a pink five that only joins the finished row end to end.
-  let s = add(add(add(done, 0, [[0, -4], [0, -3], [0, -2], [0, -1], [0, 1]]), 1, line(5, 20, 0, 1, 0)), 0, line(4, 5, 4, 1, 0));
+  // Six pink down a column through the finished row's end, as in the player's picture; a blue five elsewhere; four pink that only continue the finished row straight on.
+  let s = add(add(add(done, 0, [[0, -4], [0, -3], [0, -2], [0, -1], [0, 1]]), 1, line(5, 20, 0, 1, 0)), 0, line(4, 5, 5, 1, 1));
   s = { ...s, turn: 1, again: false };
   const r = double.plain(double.GAME.restore(s)); assert.ok(double.ok(r));
-  assert.deepEqual(r.score, [2, 1]); assert.equal(r.turn, 1, "whose turn it is doesn't change"); assert.equal(r.rows.length, 3); assert.deepEqual(r.rows[1].squares, line(5, 0, -3, 0, 1));
+  assert.deepEqual(r.score, [2, 1]); assert.equal(r.turn, 1, "whose turn it is doesn't change"); assert.equal(r.rows.length, 3); assert.deepEqual(r.rows[1].squares, line(5, 0, -4, 0, 1));
   assert.deepEqual(double.plain(double.GAME.restore(r)), r);
   const tee = double.plain(double.GAME.restore(add(done, 0, line(4, 3, 4, 0, 1)))); assert.deepEqual(tee.score, [2, 0], "a row that starts on a middle piece is found too");
   const over = double.act(double.act(s, 0, { do: "end" }), 1, { do: "end" }); assert.deepEqual(double.plain(double.GAME.restore(over)), over, "a finished game keeps its result");
 });
-test("double: a new row can start on a finished row's middle piece, but not on its end", () => {
-  // The player's picture: a finished column, and a row going right from its middle piece. Four more pieces are enough.
-  for (const [name, y, want] of [["middle", 2, 2], ["next to the end", 1, 2], ["top end", 0, 1], ["bottom end", 4, 1]]) {
-    const done = step(setUp([...line(4, 0, 0, 0, 1), ...line(3, 1, y, 1, 0)], []), 0, 4); assert.equal(done.score[0], 1);
-    const s = step(done, 4, y); assert.equal(s.score[0], want, name); assert.equal(s.turn, want === 2 ? 0 : 1, name);
-    if (want === 2) assert.deepEqual(s.rows[1].squares, line(5, 0, y, 1, 0));
-    else assert.equal(step({ ...s, turn: 0 }, 5, y).score[0], 2, "five free pieces beside a finished row still count");
+test("double: a new row can start on any piece of a finished row, in another direction", () => {
+  for (const y of [0, 1, 2, 3, 4]) {
+    const done = step(setUp([...line(4, 0, 0, 0, 1), ...line(3, 1, y, 1, 0)].filter((q, i, all) => all.findIndex(p => String(p) === String(q)) === i), []), 0, 4); assert.equal(done.score[0], 1);
+    const s = step(done, 4, y); assert.equal(s.score[0], 2, `piece ${y}`); assert.equal(s.turn, 0); assert.deepEqual(s.rows[1].squares, line(5, 0, y, 1, 0));
   }
-  const s = step(step(setUp(line(4, 0, 0, 1, 0), []), 4, 0), 5, 0); assert.equal(s.score[0], 1, "a sixth piece adds nothing");
 });
-test("double: diagonals can't slip across a finished row, either player's", () => {
-  // Pink (0,0)-(4,4); the other diagonal (0,5)-(5,0) passes between its squares.
-  for (const side of [0, 1]) {
-    const other = [[0, 5], [1, 4], [2, 3], [3, 2]], start = side ? setUp(line(4, 0, 0, 1, 1), other) : setUp([...line(4, 0, 0, 1, 1), ...other], []);
-    const done = step(start, 4, 4), s = step({ ...done, turn: side }, 4, 1);
-    assert.equal(s.score[side], side ? 0 : 1); assert.equal(s.turn, 1 - side);
-  }
+test("double: a finished row can't be continued straight on", () => {
+  let s = step(setUp([...line(4, 0, 0, 1, 0), ...line(3, 5, 0, 1, 0)], []), 4, 0); s = step({ ...s, turn: 0 }, 8, 0);
+  assert.equal(s.score[0], 1, "nine in a line is still one row"); assert.equal(s.turn, 1);
+  assert.equal(step({ ...s, turn: 0 }, 9, 0).score[0], 2, "ten is two rows of five");
+});
+test("double: a diagonal can slip across your own finished row, but not across the other player's", () => {
+  // Pink (0,0)-(4,4); the other diagonal (0,5)-(4,1) passes between its squares.
+  const other = [[0, 5], [1, 4], [2, 3], [3, 2]];
+  const own = step({ ...step(setUp([...line(4, 0, 0, 1, 1), ...other], []), 4, 4), turn: 0 }, 4, 1); assert.deepEqual(own.score, [2, 0]); assert.equal(own.turn, 0);
+  const theirs = step({ ...step(setUp(line(4, 0, 0, 1, 1), other), 4, 4), turn: 1 }, 4, 1); assert.deepEqual(theirs.score, [1, 0]); assert.equal(theirs.turn, 0);
   // Unfinished diagonals don't block each other.
-  assert.equal(step(setUp(line(4, 0, 0, 1, 1), [[0, 5], [1, 4], [2, 3], [3, 2]], 1), 4, 1).score[1], 1);
+  assert.equal(step(setUp(line(4, 0, 0, 1, 1), other, 1), 4, 1).score[1], 1);
   // A diagonal that passes the row's end is not crossing it.
   assert.equal(step({ ...step(setUp(line(4, 0, 0, 1, 1), line(4, 3, 7, 1, -1)), 4, 4), turn: 1 }, 7, 3).score[1], 1);
 });
@@ -340,4 +339,11 @@ test("card pairs: hundreds of random games all finish with every card accounted 
     seen[s.draw ? "draw" : "win"]++; if (revealed) seen.reveal++;
   }
   assert.ok(seen.win > 300 && seen.reveal > 0, JSON.stringify(seen));
+});
+
+/* ---------- pages ---------- */
+test("every page asks for the current version of its files", () => {
+  const { root, pages, version, stamp } = require("../tools/version.js"), v = version();
+  assert.equal(pages().length, 5);
+  for (const p of pages()) { const html = fs.readFileSync(path.join(root, p), "utf8"); assert.ok(html === stamp(html, v), `${p} is out of date: run node tools/version.js`); }
 });
