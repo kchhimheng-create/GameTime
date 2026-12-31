@@ -22,6 +22,7 @@ Builder's calls:
 - In the reveal, cards are drawn automatically, about every second and a half.
 - If someone disconnects the game pauses. With three or four players the host can carry on without them; the round is dealt again and scores are kept.
 - **Card history** (asked for by the owner later): a list under the hand of every card put down this round, newest first: starting pairs, drops, matches and the cards drawn in the reveal, each with who did it. It never shows face-down draws or whether a dropped card had just been drawn. It says when dropped cards are shuffled back into the deck. Open on wide screens, closed on phones until tapped.
+- **Round table and sounds** (asked for by the owner later): a round table with the players around its edge. You are always at the bottom and the next player is on your left, so play goes clockwise. A dropped card flies in from its player. Sounds (js/sound.js) for joining, dealing, drawing, dropping, pairs, matches, reveals, shuffling, your turn, winning, losing and a draw, with a sound button that is remembered. Card Pairs only.
 - Nobody can join after the start. There is no "Restart round".
 
 ## Online

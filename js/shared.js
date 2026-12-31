@@ -424,6 +424,7 @@ function hostLobby() {
 }
 /* The waiting room's list of players, with the places still open. */
 function showWho(names, mySeat) {
+  if (typeof sound !== "undefined" && names.length > $("who").querySelectorAll(".in").length && names.length > 1) sound("join");
   $("who").hidden = false;
   $("who").replaceChildren(...Array.from({ length: MAX }, (_, i) => {
     const li = document.createElement("li"); li.className = i < names.length ? "in" : "";

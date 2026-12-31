@@ -65,6 +65,21 @@ function check(s, from) {
   return s.hands.some(([c]) => matching([...s.deck, ...s.pile], c) !== undefined) ? s : { ...s, draw: true };
 }
 
+/* Which sounds go with the change from one state to the next, for the player in seat side. */
+const HEARD = { pairs: "pair", match: "match", drop: "drop", reveal: "flip", shuffle: "shuffle" };
+function cues(before, s, side) {
+  const log = s.log || [], old = before ? (before.log || []).length : 0;
+  if (!before && (log.length || over(s))) return []; // back after a refresh
+  const dealt = !before || before.round !== s.round || before.names.length !== s.names.length || log.length < old;
+  const list = dealt ? ["deal"] : log.slice(old).slice(-3).map(e => HEARD[e.what]);
+  if (dealt || !over(before)) {
+    if (!dealt && s.drawn !== null && before.drawn === null) list.push("draw");
+    if (over(s)) list.push(s.draw ? "tie" : s.winner === side ? "win" : "lose");
+    else if (s.phase === "play" && s.turn === side && (dealt || before.turn !== side || before.phase !== "play")) list.push("turn");
+  }
+  return list;
+}
+
 const GAME = {
   id: "pairs", title: "Card Pairs", max: 4, onlineOnly: true,
   lead: "Drop your pairs, then match the card the player before you dropped. No match? Draw one and drop one. Match your last card to win.",
@@ -160,10 +175,20 @@ function mountTable(root) {
       <div class="spot drawn"><div class="cards"></div><small></small></div>
     </div>
     <div class="mine"><div class="hand" role="group" aria-label="Your cards"></div><button class="btn main go"></button></div>
-    <details class="history"><summary>Card history</summary><ol tabindex="0" aria-label="Cards put down this round, newest first"></ol></details>`);
+    <details class="history"><summary>Card history</summary><ol tabindex="0" aria-label="Cards put down this round, newest first"></ol></details>
+    <button class="mute" aria-label="Sound"></button>`);
   const q = s => root.querySelector(s), panels = [...root.querySelectorAll(".player")];
   const deck = q(".deck"), deckNote = q(".deck + small"), offer = q(".offer"), drawn = q(".drawn"), hand = q(".hand"), go = q(".go"), history = q(".history");
   history.open = innerWidth >= 700;
+  const mute = q(".mute"), showMute = () => {
+    mute.setAttribute("aria-pressed", sound.isOn());
+    mute.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" d="M4 9.5v5h3.5L12 18.500V5.500L7.5 9.500Z"/><path d="${sound.isOn() ? "M15.5 9a4.5 4.5 0 0 1 0 6M18.3 6.500a8 8 0 0 1 0 11" : "M16 9.500l5 5M21 9.500l-5 5"}"/></svg>`;
+  };
+  mute.onclick = () => { sound.toggle(); showMute(); }; showMute();
+  /* Where the others sit, seen from this player's chair. Play goes clockwise, so the next player is on the left. */
+  const PLACES = { 2: ["me", "top"], 3: ["me", "upleft", "upright"], 4: ["me", "left", "top", "right"] };
+  const FROM = { me: "0, 130%", top: "0, -130%", left: "-170%, -50%", right: "170%, -50%", upleft: "-150%, -100%", upright: "150%, -100%" }; // cards fly in from their player
+  const placeOf = (s, seat, side) => PLACES[s.names.length][(seat - side + s.names.length) % s.names.length];
   let now = null, can = {}, own = new Map(), shownOffer = "", shownDrawn = null, shownLog = "";
 
   /* What this player can do right now: match (a card), draw, drop, or put down pairs. */
@@ -203,6 +228,7 @@ function mountTable(root) {
 
   return {
     draw(s, { side, linked, animate }) {
+      let wait = 0; for (const c of cues(now, s, side)) { sound(c, wait); wait += c === "deal" ? .8 : .32; }
       tellHistory(s, side);
       const fresh = !now || now.round !== s.round; now = s; can = choices(s, side, linked);
       const ended = s.winner !== null, live = can.match !== undefined || can.drop;
@@ -212,7 +238,7 @@ function mountTable(root) {
       deck.setAttribute("aria-label", can.draw ? "Draw a card from the deck" : `Deck, ${s.deck} left`); deckNote.textContent = `${s.deck} left`;
       const top = s.step === "drop" && s.phase !== "reveal" ? null : topOf(s), n = s.names.length; // nothing is on offer while someone chooses
       const by = s.phase === "reveal" ? s.event.seat : (s.turn - 1 + n) % n, table = ended ? s.line : top === null ? [] : [top], key = String(table);
-      if (key !== shownOffer) place(offer, table, animate && table.length, "translateY(-60%) rotate(-12deg) scale(1.15)");
+      if (key !== shownOffer) place(offer, table, animate && table.length, `translate(${FROM[placeOf(s, ended ? s.winner : by, side)]}) rotate(-12deg) scale(1.1)`);
       shownOffer = key;
       offer.classList.toggle("can", can.match !== undefined && s.step === "respond");
       offer.lastElementChild.textContent = ended ? "The winning pair" : top === null ? "No card on offer" : `${by === side ? "You" : nameOf(by)} ${s.phase === "reveal" && s.event.what === "reveal" ? "drew" : "dropped"} this`;
@@ -240,9 +266,9 @@ function mountTable(root) {
       go.textContent = label; go.classList.toggle("off", !label); go.disabled = !label;
 
       // the players
-      root.style.setProperty("--n", s.names.length);
+      root.dataset.n = s.names.length;
       panels.slice(0, s.names.length).forEach((p, i) => {
-        p.style.setProperty("--seat", PAGE[i][0]);
+        p.style.setProperty("--seat", PAGE[i][0]); p.dataset.at = placeOf(s, i, side);
         const minis = p.querySelector(".minis"), k = `${s.hands[i]}|${s.phase === "reveal" || over(s)}`;
         if (minis.dataset.k !== k) { minis.dataset.k = k; minis.replaceChildren(...s.hands[i].map(c => i === side && s.phase !== "reveal" && !over(s) ? cardEl(HIDDEN) : cardEl(c))); minis.setAttribute("role", "img"); }
         minis.setAttribute("aria-label", s.hands[i].length === 1 && s.hands[i][0] >= 0 && i !== side ? `Last card: ${cardName(s.hands[i][0])}` : `${s.hands[i].length} cards`);

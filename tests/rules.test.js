@@ -6,9 +6,9 @@ const fs = require("node:fs"), path = require("node:path"), vm = require("node:v
 const load = game => {
   const read = f => fs.readFileSync(path.join(__dirname, "../js", f), "utf8");
   // Pass results through JSON, as they would be when sent to the other player.
-  const out = vm.runInNewContext(`${read("turns.js")}\n${read("field.js")}\n${read(game + ".js")}\n({ newRound, act, validState, over, GAME })`, { crypto });
+  const out = vm.runInNewContext(`${read("turns.js")}\n${read("field.js")}\n${read(game + ".js")}\n({ newRound, act, validState, over, GAME, cues: typeof cues === "undefined" ? null : cues })`, { crypto });
   const plain = v => v === null ? null : JSON.parse(JSON.stringify(v));
-  return { fresh: round => plain(out.newRound(["A", "B"], [0, 0], round || 1)), act: (...a) => plain(out.act(...a)), ok: s => !!out.validState(s), over: out.over, GAME: out.GAME, plain, newRound: (...a) => plain(out.newRound(...a)) };
+  return { fresh: round => plain(out.newRound(["A", "B"], [0, 0], round || 1)), act: (...a) => plain(out.act(...a)), ok: s => !!out.validState(s), over: out.over, cues: out.cues, GAME: out.GAME, plain, newRound: (...a) => plain(out.newRound(...a)) };
 };
 const playAll = (g, actions, s = g.fresh()) => actions.reduce((s, a, i) => {
   const n = g.act(s, s.turn, { do: "play", ...a }); assert.ok(n, `move ${i} refused`); assert.ok(g.ok(n), `state after move ${i} is invalid`); return n;
@@ -359,6 +359,15 @@ test("card pairs: the history gives nothing secret away, and older saved games s
   assert.deepEqual(plain(GAME.viewFor(s, 0)).log, []);
   const { log, ...old } = s; assert.ok(pairs.ok(old)); assert.deepEqual(history(go(old, 1, drop("2h"))), ["1 drop 2h"]);
   for (const bad of ["x", [null], [{ seat: 5, what: "drop", cards: [1] }], [{ seat: 0, what: "<b>", cards: [1] }], [{ seat: 0, what: "drop", cards: [-1] }], [{ seat: 0, what: "drop", cards: "1" }]]) assert.equal(pairs.ok({ ...s, log: bad }), false);
+});
+test("card pairs: each move has its sounds, and coming back after a refresh is silent", () => {
+  const cues = (a, b, side) => pairs.plain(pairs.cues(a, b, side));
+  const a = table(["5s 6s 7s", "Qh 2h 3h"], { pile: "Ks", deck: "9d 9c", set: { turn: 1 } }), b = go(a, 1, draw), c = go(b, 1, drop("9d"));
+  assert.deepEqual(cues(a, b, 0), ["draw"]); assert.deepEqual(cues(b, c, 0), ["drop", "turn"]); assert.deepEqual(cues(b, c, 1), ["drop"]);
+  assert.deepEqual(cues(c, c, 0), [], "someone reconnecting changes nothing"); assert.deepEqual(cues(null, c, 0), []);
+  const m = table(["5s 6s 7s", "Kh"], { pile: "Ks", set: { turn: 1 } }), w = go(m, 1, match("Kh"));
+  assert.deepEqual(cues(m, w, 1), ["match", "win"]); assert.deepEqual(cues(m, w, 0), ["match", "lose"]);
+  assert.equal(cues(w, go(w, 0, { do: "next" }), 0)[0], "deal"); assert.equal(cues(null, pairs.newRound(["x", "y"]), 0)[0], "deal");
 });
 test("card pairs: hundreds of random games all finish with every card accounted for", () => {
   const seen = { win: 0, draw: 0, reveal: 0 };

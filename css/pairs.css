@@ -17,12 +17,41 @@
 .card.can:active .lift{transform:translateY(-6%) scale(.97)}
 .card:focus-visible{border-radius:14px}
 
-/* ---------- the table ---------- */
-#stage{grid-template-columns:1fr 1fr;width:min(100vw - 40px,760px);gap:12px;align-items:stretch}
-#stage .player{grid-area:auto;padding:8px 12px 10px;border-radius:18px;align-content:start;box-shadow:inset 0 8px 0 var(--seat);padding-top:16px}
-#stage .player .score{font-size:26px;justify-self:end}
-#stage .player small{font-size:14px;font-weight:600;white-space:nowrap}
-.dealer .name::after{content:" · dealer";font-size:14px;font-weight:600}
+/* ---------- the table ----------
+   A round table (--d wide) with the players around its edge; everything sits in the stage's one grid cell and is moved from its centre. */
+#stage{
+  --sw:min(100vw - 40px,640px);--d:clamp(280px,min(100vw - 40px,54dvh),480px);--pw:150px;
+  --side:max(var(--d)*-.5,(var(--pw) - var(--sw))/2);
+  grid-template-columns:100%;width:var(--sw);gap:12px;align-items:stretch;
+}
+#stage .player{
+  grid-area:1/1;place-self:center;z-index:1;position:relative;width:var(--pw);opacity:1;background:var(--butter);
+  transform:translate(var(--x,0px),var(--y,0px));padding:14px 10px 6px;gap:0 6px;border-radius:18px;align-content:start;
+  box-shadow:inset 0 8px 0 var(--seat);transition:background-color 250ms ease,box-shadow 250ms ease;
+}
+#stage .player.on{background:#fff;box-shadow:inset 0 8px 0 var(--seat),0 0 0 5px #fff,0 0 0 9px var(--ink)}
+#stage .player .score{font-size:24px;justify-self:end}
+#stage .player small{font-size:14px;font-weight:600;white-space:nowrap;align-self:center}
+#stage [data-at=top]{--y:calc(var(--d)*-.5)}
+#stage [data-at=left]{--x:var(--side);--y:calc(var(--d)*-.2)}
+#stage [data-at=right]{--x:calc(var(--side)*-1);--y:calc(var(--d)*-.2)}
+#stage [data-at=upleft]{--x:max(var(--d)*-.38,(var(--pw) - var(--sw))/2);--y:calc(var(--d)*-.28)}
+#stage [data-at=upright]{--x:min(var(--d)*.38,(var(--sw) - var(--pw))/2);--y:calc(var(--d)*-.28)}
+/* Your own seat is one line: your cards are in front of you. */
+#stage [data-at=me]{--y:calc(var(--d)*.5);width:auto;min-width:150px;max-width:230px;grid-template-columns:minmax(0,1fr) auto auto;padding:12px 14px 4px;gap:0 12px}
+#stage [data-at=me] .minis{display:none}
+.dealer::before{content:"Dealer";position:absolute;top:-15px;left:50%;transform:translateX(-50%);padding:0 9px;border-radius:9px;background:var(--ink);color:#fff;font-size:13px;font-weight:700;line-height:20px}
+.table{
+  display:flex;justify-content:center;gap:clamp(12px,5vw,44px);padding:16px 10px 12px;
+  background:var(--yellow);border:4px solid var(--ink);border-bottom-width:12px;border-radius:28px;color:var(--ink);
+}
+#stage .table{
+  grid-area:1/1;justify-self:center;width:var(--d);height:var(--d);margin:58px 0 30px;padding:0;gap:4px;align-items:center;border-radius:50%;
+  border:6px solid var(--ink);background:radial-gradient(circle,var(--yellow) 60%,#f5b800 60.5% 62%,var(--yellow) 62.5%);box-shadow:0 10px 0 var(--ink);
+}
+#stage[data-n="3"] .table,#stage[data-n="4"] .table{padding-top:calc(var(--d)*.31)}
+.mute{grid-area:1/1;place-self:start end;width:48px;height:48px;padding:9px;border:3px solid var(--ink);border-radius:50%;background:#fff;color:var(--ink)}
+.mute svg{display:block}
 /* Small cards squeeze together when there are many. */
 .minis{display:flex;min-width:0;height:44px;align-items:center;padding-right:4px}
 .minis .card{--w:31px;width:auto;height:43px;aspect-ratio:auto;flex:0 1 33px;min-width:0}
@@ -46,12 +75,12 @@
 .deck.can .lift,.spot.can .card .lift{animation:nudge 1.6s ease-in-out infinite}
 @keyframes nudge{0%,60%,100%{transform:none}70%{transform:translateY(-6%) rotate(-3deg)}80%{transform:rotate(3deg)}90%{transform:rotate(-1deg)}}
 
-.mine{grid-column:1/-1;display:grid;justify-items:center;gap:14px;padding-top:8px}
+.mine{display:grid;justify-items:center;gap:14px;padding-top:8px}
 .hand{display:flex;flex-wrap:wrap;justify-content:center;gap:14px 8px;min-height:102px}
 .go.off{visibility:hidden}
 
 /* ---------- card history ---------- */
-.history{grid-column:1/-1;width:min(100%,440px);justify-self:center;background:#fff;color:var(--ink);border:4px solid var(--ink);border-radius:18px;overflow:hidden}
+.history{width:min(100%,440px);justify-self:center;background:#fff;color:var(--ink);border:4px solid var(--ink);border-radius:18px;overflow:hidden}
 .history summary{padding:9px 14px;font-weight:800;cursor:pointer}
 .history ol{list-style:none;padding:0 14px 6px;max-height:190px;overflow-y:auto;overscroll-behavior:contain}
 .history ol:empty::before{content:"No cards yet.";display:block;padding-bottom:8px}
@@ -62,15 +91,19 @@
 
 @media (max-width:560px){
   .say{min-height:0} .say h2{font-size:34px} .say p{margin-top:4px}
-  #game{gap:10px} #stage{gap:8px}
-  .spot{width:88px} .spot .card{--w:66px} .spot .cards{width:66px;height:92px}
-  .table{padding:12px 8px 6px;gap:14px}
+  #game{gap:6px} #stage{--pw:112px;gap:8px}
+  .spot{width:76px} .spot .card{--w:60px} .spot .cards{width:60px;height:84px}
+  .spot small{font-size:13px}
   .hand{gap:12px 6px;min-height:84px} .hand .card{--w:58px}
   .foot{min-height:44px}
-  .minis{height:36px} .minis .card{height:36px}
-  #stage .player{padding:12px 10px 4px}
+  .minis{height:32px} .minis .card{height:32px}
+  #stage .player{padding:12px 8px 3px;font-size:16px} #stage .player .score{font-size:20px} #stage .player small{font-size:13px}
 }
-@media (min-width:700px){#stage{grid-template-columns:repeat(var(--n),1fr)} .hand .card{--w:80px}}
+@media (max-width:350px){#stage [data-at=me]{--y:calc(var(--d)*.57)} #stage .table{margin-bottom:46px} .offer small{margin:0 -12px} #stage{--pw:100px} .spot{width:66px} .spot .card{--w:50px} .spot .cards{width:50px;height:70px}}
+@media (min-width:1200px){ /* room for the history beside the table */
+  .history{position:absolute;left:calc(100% + 10px);top:58px;width:min(320px,(100vw - 640px)/2 - 40px)}
+  .history ol{max-height:min(56dvh,480px)}
+}
 
 /* ---------- home ---------- */
 #demo .table{margin-bottom:18px;padding:26px 10px}
