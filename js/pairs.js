@@ -6,7 +6,7 @@
    pile            cards nobody matched; the last one is on offer to the player whose turn it is
    phase           "pairs" (everyone drops their pairs), "play" or "reveal" (one card each, face up)
    step            in "play": "drop" a card, "respond" to the card on offer, or decide about the "drawn" one
-   log             this round's history, oldest first: { seat, what, cards }, only ever cards everyone has seen
+   log             this round's history since the last reshuffle, oldest first: { seat, what, cards }, only ever cards everyone has seen
    A card shown as -1 is one this player may not see. */
 const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"], SUITS = ["spades", "hearts", "diamonds", "clubs"];
 const HIDDEN = -1;
@@ -41,6 +41,7 @@ function deal(count, dealer) {
 }
 /* Adds to the history. Games saved before there was one have no log. */
 const LOG_MAX = 500, noted = (s, seat, what, cards = []) => ({ ...s, log: [...(s.log || []), { seat, what, cards }].slice(-LOG_MAX) });
+const reshuffled = (s, seat) => noted({ ...s, log: [] }, seat, "shuffle"); // the dropped cards are back in the deck, so the history starts again
 function win(s, side, line) {
   return { ...s, winner: side, line, score: replaced(s.score, side, s.score[side] + 1) };
 }
@@ -70,8 +71,8 @@ const HEARD = { pairs: "pair", match: "match", drop: "drop", reveal: "flip", shu
 function cues(before, s, side) {
   const log = s.log || [], old = before ? (before.log || []).length : 0;
   if (!before && (log.length || over(s))) return []; // back after a refresh
-  const dealt = !before || before.round !== s.round || before.names.length !== s.names.length || log.length < old;
-  const list = dealt ? ["deal"] : log.slice(old).slice(-3).map(e => HEARD[e.what]);
+  const dealt = !before || before.round !== s.round || before.names.length !== s.names.length || !log.length && old > 0;
+  const list = dealt ? ["deal"] : log.slice(log.length < old ? 0 : old).slice(-3).map(e => HEARD[e.what]);
   if (dealt || !over(before)) {
     if (!dealt && s.drawn !== null && before.drawn === null) list.push("draw");
     if (over(s)) list.push(s.draw ? "tie" : s.winner === side ? "win" : "lose");
@@ -103,7 +104,7 @@ const GAME = {
     const next = (side + 1) % s.hands.length;
     if (s.phase === "reveal") {
       const got = a.do === "draw" && take(s);
-      return got ? check({ ...noted(got.shuffled ? noted(s, side, "shuffle") : s, side, "reveal", [got.card]), deck: got.deck, pile: [...got.pile, got.card], turn: next, event: { seat: side, what: "reveal", card: got.card } }, side) : null;
+      return got ? check({ ...noted(got.shuffled ? reshuffled(s, side) : s, side, "reveal", [got.card]), deck: got.deck, pile: [...got.pile, got.card], turn: next, event: { seat: side, what: "reveal", card: got.card } }, side) : null;
     }
     const offer = s.step === "respond" ? topOf(s) : s.step === "drawn" ? s.drawn : null;
     const own = offer === null ? undefined : matching(hand, offer);
@@ -114,7 +115,7 @@ const GAME = {
     if (own !== undefined) return null; // a match must be taken
     if (a.do === "draw" && s.step === "respond") {
       const got = take(s);
-      return got ? { ...(got.shuffled ? noted(s, side, "shuffle") : s), deck: got.deck, pile: got.pile, drawn: got.card, step: "drawn", event: { seat: side, what: "draw", card: null } } : { ...s, draw: true };
+      return got ? { ...(got.shuffled ? reshuffled(s, side) : s), deck: got.deck, pile: got.pile, drawn: got.card, step: "drawn", event: { seat: side, what: "draw", card: null } } : { ...s, draw: true };
     }
     if (a.do !== "drop" || s.step === "respond") return null;
     const holding = s.step === "drawn" ? [...hand, s.drawn] : hand;
@@ -218,7 +219,7 @@ function mountTable(root) {
     shownLog = key;
     history.lastChild.replaceChildren(...log.map(({ seat, what, cards }) => {
       const li = document.createElement("li"), who = document.createElement("span"), row = document.createElement("span");
-      if (what === "shuffle") { li.textContent = "The dropped cards were shuffled back into the deck."; return li; }
+      if (what === "shuffle") { li.textContent = "The deck ran out. The dropped cards were shuffled and the history starts again."; return li; }
       li.style.setProperty("--seat", PAGE[seat][0]);
       who.textContent = `${seat === side ? "You" : nameOf(seat)} ${DID[what]}`;
       row.className = "minis"; row.setAttribute("role", "img"); row.setAttribute("aria-label", cards.map(cardName).join(", ")); row.append(...cards.map(c => cardEl(c)));

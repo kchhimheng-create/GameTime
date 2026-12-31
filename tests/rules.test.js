@@ -347,9 +347,15 @@ test("card pairs: the history covers the last cards and starts again each round"
   assert.deepEqual(history(s), ["0 drop 6s", "1 reveal 9d", "2 reveal 2d", "2 match 2d 2s"]);
   assert.deepEqual(go(s, 0, { do: "next" }).log, []);
 });
-test("card pairs: the history says when dropped cards go back into the deck", () => {
-  const s = go(table(["5s 6s 7s", "Qh 2h 3h"], { pile: "9s Ts Ks", deck: "", set: { turn: 1 } }), 1, draw);
-  assert.deepEqual(history(s), ["1 shuffle"]);
+test("card pairs: the history is cleared when the deck runs out and the dropped cards are shuffled back", () => {
+  const log = ["9s", "Ts", "Ks"].map(c => ({ seat: 0, what: "drop", cards: cards(c) })).concat({ seat: 0, what: "match", cards: cards("As Ah") });
+  const a = table(["5s 6s 7s", "Qh 2h 3h"], { pile: "9s Ts Ks", deck: "", set: { turn: 1, log } });
+  let s = go(a, 1, draw); assert.deepEqual(history(s), ["1 shuffle"]);
+  assert.deepEqual(pairs.plain(pairs.cues(a, s, 0)), ["shuffle", "draw"], "it is not mistaken for a new deal");
+  s = go(s, 1, drop("2h")); assert.deepEqual(history(s), ["1 shuffle", "1 drop 2h"]);
+  const r = table(["5s", "Qh", "2h"], { pile: "9s 5d Ks", deck: "", set: { phase: "reveal", turn: 1, log } }), n = go(r, 1, draw);
+  assert.equal(n.log[0].what, "shuffle"); assert.equal(n.log[1].what, "reveal"); assert.deepEqual(pairs.plain(pairs.cues(r, n, 0)).slice(0, 2), ["shuffle", "flip"]);
+  const kept = go({ ...a, deck: cards("4d") }, 1, draw); assert.equal(kept.log.length, 4, "the last card of the deck clears nothing yet");
 });
 test("card pairs: the history gives nothing secret away, and older saved games still open", () => {
   const { GAME, plain } = pairs;
@@ -379,6 +385,7 @@ test("card pairs: hundreds of random games all finish with every card accounted 
       assert.equal(all.length, 52); assert.equal(new Set(all).size, 52);
       if (s.phase === "reveal") revealed = true;
       if (!s.log.some(e => e.what === "shuffle")) assert.deepEqual([...new Set(s.log.flatMap(e => e.cards))].sort(), [...s.pile, ...s.pairs.flat(2)].sort(), "the history matches the cards that are down");
+      assert.ok(s.log.every((e, i) => e.what !== "shuffle" || i === 0), "a shuffle starts the history again");
       const seat = s.phase === "pairs" ? s.hands.findIndex(h => new Set(h.map(c => c % 13)).size < h.length) : s.turn;
       const pick = s.drawn === null ? s.hands[seat] : [...s.hands[seat], s.drawn];
       const options = [{ do: "pairs" }, { do: "draw" }, ...pick.map(c => ({ do: "match", card: c })), ...pick.map(c => ({ do: "drop", card: c }))].map(a => pairs.act(s, seat, a)).filter(Boolean);
