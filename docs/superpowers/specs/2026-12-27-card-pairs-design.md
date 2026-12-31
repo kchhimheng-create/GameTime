@@ -21,6 +21,7 @@ Put to the owner and not objected to:
 Builder's calls:
 - In the reveal, cards are drawn automatically, about every second and a half.
 - If someone disconnects the game pauses. With three or four players the host can carry on without them; the round is dealt again and scores are kept.
+- **Card history** (asked for by the owner later): a list under the hand of every card put down this round, newest first: starting pairs, drops, matches and the cards drawn in the reveal, each with who did it. It never shows face-down draws or whether a dropped card had just been drawn. It says when dropped cards are shuffled back into the deck. Open on wide screens, closed on phones until tapped.
 - Nobody can join after the start. There is no "Restart round".
 
 ## Online

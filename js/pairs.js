@@ -6,6 +6,7 @@
    pile            cards nobody matched; the last one is on offer to the player whose turn it is
    phase           "pairs" (everyone drops their pairs), "play" or "reveal" (one card each, face up)
    step            in "play": "drop" a card, "respond" to the card on offer, or decide about the "drawn" one
+   log             this round's history, oldest first: { seat, what, cards }, only ever cards everyone has seen
    A card shown as -1 is one this player may not see. */
 const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"], SUITS = ["spades", "hearts", "diamonds", "clubs"];
 const HIDDEN = -1;
@@ -13,6 +14,8 @@ const rankOf = c => c % 13, suitOf = c => c / 13 | 0;
 const matching = (hand, card) => hand.find(c => rankOf(c) === rankOf(card));
 const cardName = c => c < 0 ? "a card" : `${["ace", , , , , , , , , , "jack", "queen", "king"][rankOf(c)] || RANKS[rankOf(c)]} of ${SUITS[suitOf(c)]}`;
 const topOf = s => s.pile.length ? s.pile[s.pile.length - 1] : null;
+
+const DID = { pairs: "dropped", match: "matched", drop: "dropped", reveal: "drew", shuffle: "" }; // what the history can say
 
 function shuffle(cards) {
   const a = cards.slice(), big = 2 ** 32;
@@ -34,21 +37,23 @@ const replaced = (list, i, v) => list.map((x, k) => k === i ? v : x);
 function deal(count, dealer) {
   const deck = shuffle(Array.from({ length: 52 }, (_, i) => i));
   const hands = Array.from({ length: count }, (_, i) => deck.splice(0, i === dealer ? 8 : 7));
-  return { dealer, turn: dealer, hands, deck, pile: [], pairs: hands.map(() => []), drawn: null, event: null, step: "drop", phase: hands.some(hasPairs) ? "pairs" : "play" };
+  return { dealer, turn: dealer, hands, deck, pile: [], pairs: hands.map(() => []), drawn: null, event: null, log: [], step: "drop", phase: hands.some(hasPairs) ? "pairs" : "play" };
 }
+/* Adds to the history. Games saved before there was one have no log. */
+const LOG_MAX = 500, noted = (s, seat, what, cards = []) => ({ ...s, log: [...(s.log || []), { seat, what, cards }].slice(-LOG_MAX) });
 function win(s, side, line) {
   return { ...s, winner: side, line, score: replaced(s.score, side, s.score[side] + 1) };
 }
 /* side puts down a pair made from a hand card and the card on offer or drawn. */
 function pairOff(s, side, own, card) {
-  const n = { ...s, hands: replaced(s.hands, side, s.hands[side].filter(c => c !== own)), pairs: replaced(s.pairs, side, [...s.pairs[side], [card, own]]), step: "drop", event: { seat: side, what: "match", card } };
+  const n = { ...noted(s, side, "match", [card, own]), hands: replaced(s.hands, side, s.hands[side].filter(c => c !== own)), pairs: replaced(s.pairs, side, [...s.pairs[side], [card, own]]), step: "drop", event: { seat: side, what: "match", card } };
   return n.hands[side].length ? n : win(n, side, [card, own]);
 }
 /* Takes the top card; an empty deck is refilled from the pile, but not with the card on offer. */
 function take(s) {
-  let { deck, pile } = s;
+  let { deck, pile } = s; const shuffled = !deck.length;
   if (!deck.length) { deck = shuffle(pile.slice(0, -1)); pile = pile.slice(-1); }
-  return deck.length ? { card: deck[deck.length - 1], deck: deck.slice(0, -1), pile } : null;
+  return deck.length ? { card: deck[deck.length - 1], deck: deck.slice(0, -1), pile, shuffled } : null;
 }
 /* Everyone shows one card: does the top of the pile, from this player, match any of them? */
 function check(s, from) {
@@ -75,7 +80,7 @@ const GAME = {
     if (s.phase === "pairs") {
       if (a.do !== "pairs" || !hasPairs(hand)) return null;
       const { pairs, rest } = sortOut(hand);
-      const n = { ...s, hands: replaced(s.hands, side, rest), pairs: replaced(s.pairs, side, pairs), event: { seat: side, what: "pairs", card: null } };
+      const n = { ...noted(s, side, "pairs", pairs.flat()), hands: replaced(s.hands, side, rest), pairs: replaced(s.pairs, side, pairs), event: { seat: side, what: "pairs", card: null } };
       if (!rest.length) return win(n, side, pairs[pairs.length - 1]); // only the dealer can hold four pairs
       return n.hands.some(hasPairs) ? n : { ...n, phase: "play" };
     }
@@ -83,7 +88,7 @@ const GAME = {
     const next = (side + 1) % s.hands.length;
     if (s.phase === "reveal") {
       const got = a.do === "draw" && take(s);
-      return got ? check({ ...s, deck: got.deck, pile: [...got.pile, got.card], turn: next, event: { seat: side, what: "reveal", card: got.card } }, side) : null;
+      return got ? check({ ...noted(got.shuffled ? noted(s, side, "shuffle") : s, side, "reveal", [got.card]), deck: got.deck, pile: [...got.pile, got.card], turn: next, event: { seat: side, what: "reveal", card: got.card } }, side) : null;
     }
     const offer = s.step === "respond" ? topOf(s) : s.step === "drawn" ? s.drawn : null;
     const own = offer === null ? undefined : matching(hand, offer);
@@ -94,12 +99,12 @@ const GAME = {
     if (own !== undefined) return null; // a match must be taken
     if (a.do === "draw" && s.step === "respond") {
       const got = take(s);
-      return got ? { ...s, deck: got.deck, pile: got.pile, drawn: got.card, step: "drawn", event: { seat: side, what: "draw", card: null } } : { ...s, draw: true };
+      return got ? { ...(got.shuffled ? noted(s, side, "shuffle") : s), deck: got.deck, pile: got.pile, drawn: got.card, step: "drawn", event: { seat: side, what: "draw", card: null } } : { ...s, draw: true };
     }
     if (a.do !== "drop" || s.step === "respond") return null;
     const holding = s.step === "drawn" ? [...hand, s.drawn] : hand;
     if (!holding.includes(a.card)) return null;
-    const n = { ...s, hands: replaced(s.hands, side, holding.filter(c => c !== a.card)), pile: [...s.pile, a.card], drawn: null, step: "respond", turn: next, event: { seat: side, what: "drop", card: a.card } };
+    const n = { ...noted(s, side, "drop", [a.card]), hands: replaced(s.hands, side, holding.filter(c => c !== a.card)), pile: [...s.pile, a.card], drawn: null, step: "respond", turn: next, event: { seat: side, what: "drop", card: a.card } };
     return n.hands.every(h => h.length === 1) ? check({ ...n, phase: "reveal" }, side) : n;
   },
 
@@ -121,6 +126,7 @@ const GAME = {
       && list(s.hands, h => list(h, any)) && s.hands.length === n && list(s.pairs, p => list(p, couple)) && s.pairs.length === n
       && (int(s.deck, 0, 52) || list(s.deck, known)) && list(s.pile, known) && (s.drawn === null || any(s.drawn)) && (over(s) || (s.step === "drawn") === (s.drawn !== null))
       && (s.line === null || couple(s.line))
+      && (s.log === undefined || Array.isArray(s.log) && s.log.length <= LOG_MAX && s.log.every(e => e && int(e.seat, 0, n - 1) && Object.hasOwn(DID, e.what) && list(e.cards, known)))
       && (s.event === null || !!s.event && int(s.event.seat, 0, n - 1) && ["pairs", "match", "draw", "drop", "reveal"].includes(s.event.what) && (s.event.card === null || known(s.event.card)));
   },
 
@@ -153,10 +159,12 @@ function mountTable(root) {
       <div class="spot offer"><div class="cards"></div><small></small></div>
       <div class="spot drawn"><div class="cards"></div><small></small></div>
     </div>
-    <div class="mine"><div class="hand" role="group" aria-label="Your cards"></div><button class="btn main go"></button></div>`);
+    <div class="mine"><div class="hand" role="group" aria-label="Your cards"></div><button class="btn main go"></button></div>
+    <details class="history"><summary>Card history</summary><ol tabindex="0" aria-label="Cards put down this round, newest first"></ol></details>`);
   const q = s => root.querySelector(s), panels = [...root.querySelectorAll(".player")];
-  const deck = q(".deck"), deckNote = q(".deck + small"), offer = q(".offer"), drawn = q(".drawn"), hand = q(".hand"), go = q(".go");
-  let now = null, can = {}, own = new Map(), shownOffer = "", shownDrawn = null;
+  const deck = q(".deck"), deckNote = q(".deck + small"), offer = q(".offer"), drawn = q(".drawn"), hand = q(".hand"), go = q(".go"), history = q(".history");
+  history.open = innerWidth >= 700;
+  let now = null, can = {}, own = new Map(), shownOffer = "", shownDrawn = null, shownLog = "";
 
   /* What this player can do right now: match (a card), draw, drop, or put down pairs. */
   function choices(s, side, live) {
@@ -179,8 +187,23 @@ function mountTable(root) {
     if (animate) [...holder.children].forEach(e => popIn(e, from));
   }
 
+  /* Every card put down this round, newest first. */
+  function tellHistory(s, side) {
+    const log = s.log || [], key = JSON.stringify([log, s.names, side]); if (key === shownLog) return;
+    shownLog = key;
+    history.lastChild.replaceChildren(...log.map(({ seat, what, cards }) => {
+      const li = document.createElement("li"), who = document.createElement("span"), row = document.createElement("span");
+      if (what === "shuffle") { li.textContent = "The dropped cards were shuffled back into the deck."; return li; }
+      li.style.setProperty("--seat", PAGE[seat][0]);
+      who.textContent = `${seat === side ? "You" : nameOf(seat)} ${DID[what]}`;
+      row.className = "minis"; row.setAttribute("role", "img"); row.setAttribute("aria-label", cards.map(cardName).join(", ")); row.append(...cards.map(c => cardEl(c)));
+      li.className = "did"; li.append(who, row); return li;
+    }).reverse());
+  }
+
   return {
     draw(s, { side, linked, animate }) {
+      tellHistory(s, side);
       const fresh = !now || now.round !== s.round; now = s; can = choices(s, side, linked);
       const ended = s.winner !== null, live = can.match !== undefined || can.drop;
 

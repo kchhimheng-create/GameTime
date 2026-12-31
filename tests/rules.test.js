@@ -332,6 +332,34 @@ test("card pairs: leaving players out deals again and keeps scores", () => {
   const n = pairs.plain(pairs.GAME.without(s, [1]));
   assert.deepEqual(n.names, ["P0", "P2"]); assert.deepEqual(n.score, [1, 3]); assert.equal(n.dealer, 1); assert.deepEqual(n.hands.map(h => h.length), [7, 8]); assert.ok(pairs.ok(n));
 });
+const history = s => s.log.map(e => `${e.seat} ${e.what} ${e.cards.map(c => "A23456789TJQK"[c % 13] + "shdc"[c / 13 | 0]).join(" ")}`.trim());
+test("card pairs: the history lists every card put down, in order", () => {
+  let s = table(["As Ah 3s 4s", "9s 9h Kd 7h"], { deck: "Tc 2c 4d", set: { phase: "pairs", step: "drop" } }); assert.deepEqual(s.log, []);
+  s = go(s, 1, { do: "pairs" }); s = go(s, 0, { do: "pairs" }); s = go(s, 0, drop("3s"));
+  s = go(s, 1, draw); assert.equal(s.log.length, 3, "drawing a hidden card adds nothing");
+  s = go(s, 1, drop("Kd")); s = go(s, 0, draw); s = go(s, 0, drop("2c"));
+  assert.deepEqual(history(s), ["1 pairs 9s 9h", "0 pairs As Ah", "0 drop 3s", "1 drop Kd", "0 drop 2c"]);
+  const m = go(table(["5s 6s", "Kh 2h 3h"], { pile: "Ks", set: { turn: 1 } }), 1, match("Kh")); assert.deepEqual(history(m), ["1 match Ks Kh"]);
+});
+test("card pairs: the history covers the last cards and starts again each round", () => {
+  let s = go(table(["5s 6s", "Kh", "2s"], { deck: "9d 2d", set: { turn: 0, step: "drop" } }), 0, drop("6s"));
+  s = go(s, 1, draw); s = go(s, 2, draw); assert.equal(s.winner, 2);
+  assert.deepEqual(history(s), ["0 drop 6s", "1 reveal 9d", "2 reveal 2d", "2 match 2d 2s"]);
+  assert.deepEqual(go(s, 0, { do: "next" }).log, []);
+});
+test("card pairs: the history says when dropped cards go back into the deck", () => {
+  const s = go(table(["5s 6s 7s", "Qh 2h 3h"], { pile: "9s Ts Ks", deck: "", set: { turn: 1 } }), 1, draw);
+  assert.deepEqual(history(s), ["1 shuffle"]);
+});
+test("card pairs: the history gives nothing secret away, and older saved games still open", () => {
+  const { GAME, plain } = pairs;
+  // A dropped card looks the same whether it was just drawn or came from the hand.
+  const s = go(table(["5s 6s 7s", "Qh 2h 3h"], { pile: "Ks", deck: "9d 9c", set: { turn: 1 } }), 1, draw);
+  assert.deepEqual(Object.keys(go(s, 1, drop("9d")).log[0]).sort(), Object.keys(go(s, 1, drop("2h")).log[0]).sort());
+  assert.deepEqual(plain(GAME.viewFor(s, 0)).log, []);
+  const { log, ...old } = s; assert.ok(pairs.ok(old)); assert.deepEqual(history(go(old, 1, drop("2h"))), ["1 drop 2h"]);
+  for (const bad of ["x", [null], [{ seat: 5, what: "drop", cards: [1] }], [{ seat: 0, what: "<b>", cards: [1] }], [{ seat: 0, what: "drop", cards: [-1] }], [{ seat: 0, what: "drop", cards: "1" }]]) assert.equal(pairs.ok({ ...s, log: bad }), false);
+});
 test("card pairs: hundreds of random games all finish with every card accounted for", () => {
   const seen = { win: 0, draw: 0, reveal: 0 };
   for (let k = 0; k < 400; k++) {
@@ -341,6 +369,7 @@ test("card pairs: hundreds of random games all finish with every card accounted 
       const all = [...s.hands.flat(), ...s.deck, ...s.pile, ...s.pairs.flat(2), ...(s.drawn === null ? [] : [s.drawn])];
       assert.equal(all.length, 52); assert.equal(new Set(all).size, 52);
       if (s.phase === "reveal") revealed = true;
+      if (!s.log.some(e => e.what === "shuffle")) assert.deepEqual([...new Set(s.log.flatMap(e => e.cards))].sort(), [...s.pile, ...s.pairs.flat(2)].sort(), "the history matches the cards that are down");
       const seat = s.phase === "pairs" ? s.hands.findIndex(h => new Set(h.map(c => c % 13)).size < h.length) : s.turn;
       const pick = s.drawn === null ? s.hands[seat] : [...s.hands[seat], s.drawn];
       const options = [{ do: "pairs" }, { do: "draw" }, ...pick.map(c => ({ do: "match", card: c })), ...pick.map(c => ({ do: "drop", card: c }))].map(a => pairs.act(s, seat, a)).filter(Boolean);
